@@ -23,6 +23,9 @@ down, and gives you a board that updates while they work.
   agent finds them itself — you do not have to explain your API to it.
 - **The board updates live.** A card an agent adds appears in about a second.
   No refresh.
+- **See it from Claude Code.** A plugin shows the card each session is working
+  on, in the status line and a side panel, and tells the agent which card it is
+  on. [More below](#see-it-in-claude-code).
 - **Small enough to read.** Around 2,300 lines. You can check what it does
   before you trust it with your work.
 
@@ -264,7 +267,17 @@ the agent's own calls to the board:
 
 A card the agent moves to Doing becomes the session's card; Review or Done
 ends it. It needs no setup beyond the MCP server, and `npm run connect`
-installs it. Details in [plugin/README.md](plugin/README.md).
+installs it. To install it on its own:
+
+```bash
+claude plugin install pandan --marketplace IdoGigi/pandan
+```
+
+Start a new Claude Code session afterwards, then type `/pandan`. The plugin
+never calls the board itself: it uses Claude Code's own connection to it, so it
+works the same with a board on localhost, on a server (Railway, a VPS), or
+through a claude.ai connector named Pandan. Details in
+[plugin/README.md](plugin/README.md).
 
 ## Security — read this before exposing it
 
