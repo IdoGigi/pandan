@@ -35,6 +35,13 @@ npm run build     # the UI must build
 
 All three must pass. Paste the output in the pull request.
 
+Changed the Claude Code plugin in `plugin/`? Also run:
+
+```bash
+npm run plugin:check   # claude plugin validate
+npm run plugin:test    # claude plugin test
+```
+
 ### About the tests
 
 `npm run smoke` mounts the real React app in jsdom against a fake API and clicks
@@ -54,7 +61,10 @@ it fail first.
 ## House style
 
 - **Small and readable beats clever.** One idea per function.
-- **Plain JavaScript.** No TypeScript, no build step for the server.
+- **Plain JavaScript.** No TypeScript, no build step for the server. The one
+  exception is `plugin/`: Claude Code loads a plugin's TypeScript as it is and
+  type-checks it against its own API, so it stays TypeScript, still with no
+  build step.
 - **Few dependencies.** Adding one needs a reason in the issue. The server has
   three: Express, the MCP SDK, and Zod.
 - Comments explain *why*, not *what*. If the code needs a comment to say what it

@@ -206,7 +206,7 @@ npm run connect
 ```
 
 With the board running, that makes an agent key, registers the MCP server with
-it, and installs the `pandan` skill. Your board password is used once to make
+it, and installs the `pandan` skill and the `pandan` plugin. Your board password is used once to make
 the key and never handed to the agent. Pass an address if the board is not
 local: `npm run connect https://board.example.com`.
 
@@ -247,6 +247,24 @@ far too much. [`examples/`](examples/) has the two pieces that fix that:
 Both are built around one idea: **the board is for glancing at.** Card titles
 are capped at 8 words, log entries at one sentence, and most work is not worth
 a card at all. A board with six clear cards beats one with forty true ones.
+
+## See it in Claude Code
+
+The board shows everything in progress. It cannot say which card one session
+is on. The `pandan` plugin can, because it runs inside the session and watches
+the agent's own calls to the board:
+
+- The **status line** shows the session's card: `▶ CRC-12 Fix login redirect · 2/5 · 3h`.
+- A **row above the prompt** adds the next checklist item.
+- A **side panel** has the card in full: move it, tick its checklist, read its
+  notes and the project's last updates.
+- `/pandan done` moves it; `/pandan CRC-12` picks a card yourself.
+- The **agent is told** which card it is on, so it moves that card instead of
+  opening a second one.
+
+A card the agent moves to Doing becomes the session's card; Review or Done
+ends it. It needs no setup beyond the MCP server, and `npm run connect`
+installs it. Details in [plugin/README.md](plugin/README.md).
 
 ## Security — read this before exposing it
 
@@ -300,6 +318,7 @@ server/
   mcp.js      the MCP server
   events.js   live updates over Server-Sent Events
 web/src/      the React board
+plugin/       the Claude Code plugin
 ```
 
 Existing boards upgrade in place: new columns are added only when missing, and

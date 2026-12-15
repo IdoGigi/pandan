@@ -1,0 +1,14 @@
+{
+  "name": "pandan",
+  "owner": {
+    "name": "IdoGigi"
+  },
+  "description": "Pandan, a small self-hosted kanban board for your agents, and its Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "pandan",
+      "source": "./plugin",
+      "description": "Shows the Pandan card this session is working on, and tells the agent which card it is on."
+    }
+  ]
+}

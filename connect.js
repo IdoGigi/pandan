@@ -4,7 +4,8 @@
  *
  *   1. registers the MCP server, so the agent gets the tools
  *   2. installs the `pandan` skill, so it knows how to write short entries
- *   3. prints the CLAUDE.md rule to paste
+ *   3. installs the `pandan` plugin, so you can see which card a session is on
+ *   4. prints the CLAUDE.md rule to paste
  *
  * The password is read from .env and handed straight to the CLI as an
  * argument. It is never printed, so it cannot end up in a terminal log.
@@ -17,7 +18,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { envFile } from './server/paths.js';
+import { envFile, inRepo } from './server/paths.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const url = process.argv[2] || process.env.PANDAN_URL || 'http://localhost:3000';
@@ -119,7 +120,34 @@ if (existsSync(source)) {
   console.log('  Skipped the skill — examples/pandan-skill.md is missing.');
 }
 
-/* ---- 3. the rule ---- */
+/* ---- 3. install the plugin ---- */
+
+// A checkout installs the plugin from its own folder, so an edit there shows at
+// the next session. An npx copy lives in a cache that can vanish, so it
+// installs from GitHub instead.
+const marketplace = inRepo ? resolve(here) : 'IdoGigi/pandan';
+const plugin = spawnSync(
+  isWindows ? 'claude.cmd' : 'claude',
+  [
+    'plugin', 'install', 'pandan',
+    '--marketplace', marketplace,
+    '--config', `boardUrl=${url}`,
+    '--config', 'server=pandan',
+  ],
+  { encoding: 'utf8', shell: isWindows }
+);
+const pluginOutput = `${plugin.stdout || ''}${plugin.stderr || ''}`;
+if (plugin.status === 0) {
+  console.log(/already installed/i.test(pluginOutput)
+    ? '  The pandan plugin is already installed.'
+    : '  Plugin installed: Claude Code now shows which card a session is on.');
+} else {
+  console.log('  Could not install the pandan plugin. To add it by hand, run:');
+  console.log(`    claude plugin install pandan --marketplace ${marketplace}`);
+  console.log(`  ${pluginOutput.trim().split('\n').at(-1) || `exit code ${plugin.status}`}`);
+}
+
+/* ---- 4. the rule ---- */
 
 console.log('');
 console.log('One step left, and it needs you: paste the rule from');
