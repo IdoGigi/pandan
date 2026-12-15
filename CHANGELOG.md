@@ -4,6 +4,29 @@ Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Claude Code plugin
+
+A plugin that shows which card a Claude Code session is working on. It lives in
+`plugin/` and needs nothing new from the server.
+
+- **It follows the agent.** A card the agent moves to Doing, or makes there,
+  becomes the session's card. Waiting keeps it; Review, Done, archiving or a
+  move back ends it. Reading a card never claims it.
+- **Four places.** A status line entry, a row above the prompt with the next
+  checklist item, a side panel (move buttons, a checklist you can tick, notes,
+  the project's last updates, the cards the session moved), and a small widget
+  in the desktop app.
+- **The agent is told its card.** One line beside your prompt, only when the
+  card changes, so it moves that card rather than opening another. A move you
+  make in the browser, with `/pandan` or from the panel reaches it the same way.
+- **`/pandan`.** Open the panel, move the card (`done`, `review`, `wait`,
+  `doing`), pick one (`/pandan CRC-12`), stop following it, or read it again.
+- **No setup.** It reads the board through the agent's own MCP connection, and
+  re-reads the card every 30 seconds. The card is kept with the conversation,
+  so a resumed session brings it back.
+- **Install.** `npm run connect` installs it. By hand:
+  `/plugin install pandan --marketplace IdoGigi/pandan`.
+
 ### Card refs per project
 
 Cards are numbered in their project, not on their board: `CRC-1`, `CRC-2`…

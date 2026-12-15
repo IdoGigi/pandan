@@ -1,0 +1,41 @@
+{
+  "name": "pandan",
+  "version": "0.1.0",
+  "description": "Shows the Pandan card this session is working on: in the status line, above the prompt and in a side panel, and tells the agent which card it is on.",
+  "author": { "name": "IdoGigi" },
+  "homepage": "https://github.com/IdoGigi/pandan",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "server": {
+      "type": "string",
+      "title": "Pandan MCP server",
+      "description": "The name of the Pandan MCP server, as /mcp lists it. Leave it empty to use any server whose name says pandan.",
+      "default": ""
+    },
+    "refreshSeconds": {
+      "type": "number",
+      "title": "Re-read the card every (seconds)",
+      "description": "How often the card is read from the board, to catch changes you make in the browser.",
+      "default": 30
+    },
+    "promptContext": {
+      "type": "boolean",
+      "title": "Tell the agent its card",
+      "description": "Add one line beside your prompt naming this session's card, when it changes, so the agent keeps to that card.",
+      "default": true
+    },
+    "openPanel": {
+      "type": "boolean",
+      "title": "Open the panel when a card starts",
+      "description": "Open the card panel when this session gets a card, where the window has room for it.",
+      "default": true
+    },
+    "boardUrl": {
+      "type": "string",
+      "title": "Board address",
+      "description": "Where your board opens in a browser, like http://localhost:3000. Shown as a link in the panel; leave empty for none.",
+      "default": ""
+    }
+  }
+}

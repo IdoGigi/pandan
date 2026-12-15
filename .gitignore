@@ -8,3 +8,4 @@ dist/
 data/
 .DS_Store
 .smoke-bundle.mjs
+plugin/.claude-plugin/types/
