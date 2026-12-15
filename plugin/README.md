@@ -74,8 +74,26 @@ From a checkout, give the folder instead, so edits show at the next session:
 claude plugin install pandan --marketplace /path/to/pandan
 ```
 
-It needs a Claude Code version that loads plugin hooks modules, and the
-Pandan MCP server connected (see the main README).
+It needs a Claude Code version that loads plugin hooks modules (built on
+2.1.347), and the Pandan MCP server connected (see the main README). Plugins
+load when a session starts, so open a new one after installing.
+
+Where the board runs does not matter. The plugin never calls it directly; it
+uses Claude Code's own MCP connection, whether that is `pandan` from
+`npm run connect`, a server you added by hand pointing at a hosted board, or a
+claude.ai connector named Pandan (it shows in `/mcp` as `claude.ai Pandan`).
+Leave the `server` setting empty for the connector: it follows any server with
+"pandan" in its name.
+
+To update or remove it:
+
+```bash
+claude plugin update pandan@pandan
+```
+
+```bash
+claude plugin uninstall pandan@pandan
+```
 
 ## Settings
 
