@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Board } from './Board.jsx';
 import { CardModal } from './CardModal.jsx';
@@ -7,7 +7,8 @@ import { Login } from './Login.jsx';
 import { Dialog } from './Dialog.jsx';
 import { CardMenu } from './ContextMenu.jsx';
 import { Logo } from './Logo.jsx';
-import { Gear, Bot } from './Icons.jsx';
+import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon } from './Icons.jsx';
+import { dueState } from './Card.jsx';
 import { SettingsModal } from './SettingsModal.jsx';
 import { TokensModal } from './TokensModal.jsx';
 import { ArchiveModal } from './ArchiveModal.jsx';
@@ -16,6 +17,47 @@ import { Dashboard } from './Dashboard.jsx';
 import { readSetting, writeSetting } from './settings.js';
 
 const PROJECT_COLORS = ['#c3d117', '#4bb3d4', '#f0b429', '#e2725b', '#9b8ec4', '#57a773'];
+
+/** The same "gone quiet" the dashboard uses: in flight, untouched for a week. */
+const QUIET_DAYS = 7;
+const IN_FLIGHT = ['doing', 'waiting', 'review'];
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Why a card needs you now, or null. Review waits for you to check it, Waiting
+ * for you to chase it; a flag, a due date that is here, and work that has gone
+ * quiet all ask for a look.
+ */
+export function needsAttention(card, now = Date.now()) {
+  if (card.column_key === 'done') return null;
+  if (card.column_key === 'review') return 'In Review: waiting for you to check it';
+  if (card.column_key === 'waiting') return 'Waiting on someone or something';
+  if (card.flagged) return 'Flagged';
+  const due = dueState(card.due_date);
+  if (due === 'late') return 'Overdue';
+  if (due === 'today') return 'Due today';
+  const changed = card.updated_at ? Date.parse(`${card.updated_at.replace(' ', 'T')}Z`) : NaN;
+  if (IN_FLIGHT.includes(card.column_key) && now - changed >= QUIET_DAYS * DAY) return `No change for ${QUIET_DAYS} days`;
+  return null;
+}
+
+/** Whether a media query matches now, kept up to date. */
+function useMedia(query) {
+  const read = () => Boolean(window.matchMedia?.(query).matches);
+  const [matches, setMatches] = useState(read);
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list) return undefined;
+    const onChange = () => setMatches(list.matches);
+    list.addEventListener?.('change', onChange);
+    return () => list.removeEventListener?.('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+/** ⌘K on a Mac, Ctrl K everywhere else. */
+const SEARCH_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '')
+  ? '⌘K' : 'Ctrl K';
 
 export function App() {
   const [authed, setAuthed] = useState(null); // null = still checking
@@ -34,12 +76,18 @@ export function App() {
   const [labels, setLabels] = useState({});
   const [search, setSearch] = useState('');
   const [agentOnly, setAgentOnly] = useState(false);
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const searchRef = useRef(null);
   // First visit follows the system setting; after that your choice sticks.
   const [theme, setTheme] = useState(() => readSetting(
     'theme',
     window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   ));
   const [compact, setCompact] = useState(() => readSetting('compact', true));
+  // 'top' keeps everything in the bar across the top; 'side' moves it to a sidebar. A phone always gets the bar.
+  const [nav, setNav] = useState(() => (readSetting('nav', 'top') === 'side' ? 'side' : 'top'));
+  const phone = useMedia('(max-width: 640px)');
+  const sidebar = nav === 'side' && !phone;
   const [rowCap, setRowCap] = useState(() => readSetting('rowCap', 240));
   const [collapsed, setCollapsed] = useState(() => new Set(readSetting('collapsed', [])));
   const [busy, setBusy] = useState(false);
@@ -108,9 +156,27 @@ export function App() {
   }, [theme]);
 
   useEffect(() => { if (boardId) writeSetting('boardId', boardId); }, [boardId]);
+
+  /** ⌘K or Ctrl K anywhere, or "/" when not typing, jumps to the search box. */
+  useEffect(() => {
+    if (authed !== true) return undefined;
+    const onKey = (e) => {
+      const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+      const combo = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k';
+      if (!combo && !(e.key === '/' && !typing && !e.metaKey && !e.ctrlKey)) return;
+      if (document.querySelector('.overlay')) return; // a dialog is open: leave it be
+      e.preventDefault();
+      setView('board');
+      // The box only exists on the board, so wait a frame if we just switched to it.
+      requestAnimationFrame(() => { searchRef.current?.focus(); searchRef.current?.select(); });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [authed]);
   useEffect(() => { writeSetting('view', view); }, [view]);
 
   useEffect(() => { writeSetting('compact', compact); }, [compact]);
+  useEffect(() => { writeSetting('nav', nav); }, [nav]);
   useEffect(() => { writeSetting('rowCap', rowCap); }, [rowCap]);
   useEffect(() => { writeSetting('collapsed', [...collapsed]); }, [collapsed]);
 
@@ -327,8 +393,12 @@ export function App() {
       `${c.title} ${c.notes || ''}`.toLowerCase().includes(needle) || byNumber(c));
   }
   if (agentOnly) visibleCards = visibleCards.filter((c) => c.last_actor_kind === 'agent');
+  const now = Date.now();
+  if (attentionOnly) visibleCards = visibleCards.filter((c) => needsAttention(c, now));
+  const attentionCount = cards.filter((c) => (focus === 'all' || c.project_id === Number(focus))
+    && needsAttention(c, now)).length;
 
-  const filtering = raw || agentOnly;
+  const filtering = raw || agentOnly || attentionOnly;
   const needleCount = filtering
     ? `${visibleCards.length} card${visibleCards.length === 1 ? '' : 's'}`
     : null;
@@ -339,118 +409,261 @@ export function App() {
     shown = shown.filter((p) => withHits.has(p.id));
   }
 
-  return (
-    <div className="app">
-      <div className="topbar">
-        <button className="brand" onClick={() => setSettings(true)} title="Settings and about">
-          <Logo /> Pandan
-        </button>
+  /* The pieces of navigation, put together as a top bar or as a sidebar. */
+  const brand = (
+    <button className="brand" onClick={() => setSettings(true)} title="Settings and about">
+      <Logo /> Pandan
+    </button>
+  );
 
-        <select
-          className="filter-select board-select"
-          value={boardId ?? ''}
-          onChange={(e) => {
-            const value = e.target.value;
-            if (value === '__new') return addBoard();
-            setBoardId(Number(value));
-            setFocus('all');
-          }}
-          title="Switch board"
-        >
-          {boards.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-          <option value="__new">+ New board…</option>
-        </select>
+  const boardSwitch = (
+    <select
+      className="filter-select board-select"
+      value={boardId ?? ''}
+      onChange={(e) => {
+        const value = e.target.value;
+        if (value === '__new') return addBoard();
+        setBoardId(Number(value));
+        setFocus('all');
+      }}
+      title="Switch board"
+    >
+      {boards.map((b) => (
+        <option key={b.id} value={b.id}>{b.name}</option>
+      ))}
+      <option value="__new">+ New board…</option>
+    </select>
+  );
 
-        <div className="seg view-switch" role="tablist" aria-label="View">
+  const VIEWS = [['board', 'Board', BoardIcon], ['notes', 'Notes', NotesIcon], ['dashboard', 'Dashboard', ChartIcon]];
+
+  const searchBox = (
+    <span className="search-box">
+      <Search />
+      <input dir="auto"
+        ref={searchRef}
+        className="search"
+        value={search}
+        placeholder="Search cards or a ref…"
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          if (search) setSearch('');
+          else e.currentTarget.blur();
+        }}
+      />
+      {!search && <kbd title={`${SEARCH_KEY} or / jumps here`}>{SEARCH_KEY}</kbd>}
+    </span>
+  );
+
+  const attentionTitle = 'Cards that need you: in Review, Waiting, flagged, overdue or due today, '
+    + `or in progress with no change for ${QUIET_DAYS} days`;
+  const agentTitle = agentOnly
+    ? 'Showing only cards an agent changed — click to show all'
+    : 'Show only the cards an agent changed';
+
+  /* The attention button counts for itself; this line is for search and the agent filter. */
+  const searchCount = needleCount !== null && (raw || agentOnly) && (
+    <span className="search-count">
+      {agentOnly ? `${needleCount} changed by an agent` : needleCount}
+    </span>
+  );
+
+  const status = (
+    <>
+      <span className={`saving${busy ? ' on' : ''}`}>Saving…</span>
+      {error && <span className="error" style={{ margin: 0 }}>{error}</span>}
+    </>
+  );
+
+  const liveBadge = (
+    <span className={`live${live ? ' on' : ''}`} title={live ? 'Updating live' : 'Reconnecting…'}>
+      <i /> {live ? 'live' : 'offline'}
+    </span>
+  );
+
+  const archiveBtn = (
+    <button
+      className="btn btn-ghost icon-btn"
+      onClick={() => setArchive(true)}
+      title="Archived cards and projects"
+    >
+      <ArchiveIcon /><span className="sr-only">Archive</span>
+    </button>
+  );
+
+  const settingsBtn = (
+    <button
+      className="btn btn-ghost settings-btn"
+      onClick={() => setSettings(true)}
+      title="Settings"
+      aria-label="Settings"
+    >
+      <Gear />
+    </button>
+  );
+
+  const topBar = (
+    <div className="topbar">
+      {brand}
+      {boardSwitch}
+
+      <div className="seg view-switch" role="tablist" aria-label="View">
+        {VIEWS.map(([key, label]) => (
           <button
+            key={key}
             role="tab"
-            aria-selected={view === 'board'}
-            className={view === 'board' ? 'on' : ''}
-            onClick={() => setView('board')}
+            aria-selected={view === key}
+            className={view === key ? 'on' : ''}
+            onClick={() => setView(key)}
           >
-            Board
+            {label}
           </button>
-          <button
-            role="tab"
-            aria-selected={view === 'notes'}
-            className={view === 'notes' ? 'on' : ''}
-            onClick={() => setView('notes')}
-          >
-            Notes
-          </button>
-          <button
-            role="tab"
-            aria-selected={view === 'dashboard'}
-            className={view === 'dashboard' ? 'on' : ''}
-            onClick={() => setView('dashboard')}
-          >
-            Dashboard
-          </button>
-        </div>
-
-        {view === 'board' && (
-          <>
-            <select
-              className="filter-select project-filter"
-              value={focus}
-              onChange={(e) => setFocus(e.target.value)}
-            >
-              <option value="all">All projects</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-
-            <button className="btn" onClick={addProject}>+ Project</button>
-
-            <input dir="auto"
-              className="search"
-              value={search}
-              placeholder="Search cards or a ref…"
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setSearch('')}
-            />
-            <button
-              className={`btn agent-filter${agentOnly ? ' on' : ''}`}
-              onClick={() => setAgentOnly((v) => !v)}
-              title={agentOnly
-                ? 'Showing only cards an agent changed — click to show all'
-                : 'Show only the cards an agent changed'}
-            >
-              <Bot size={14} /> Agent changes
-            </button>
-            {needleCount !== null && (
-              <span className="search-count">
-                {agentOnly ? `${needleCount} changed by an agent` : needleCount}
-              </span>
-            )}
-          </>
-        )}
-
-        <span className={`saving${busy ? ' on' : ''}`}>Saving…</span>
-        {error && <span className="error" style={{ margin: 0 }}>{error}</span>}
-
-        <span className="spacer" />
-        <span className={`live${live ? ' on' : ''}`} title={live ? 'Updating live' : 'Reconnecting…'}>
-          <i /> {live ? 'live' : 'offline'}
-        </span>
-        <button
-          className="btn btn-ghost"
-          onClick={() => setArchive(true)}
-          title="Archived cards and projects"
-        >
-          Archive
-        </button>
-        <button
-          className="btn btn-ghost settings-btn"
-          onClick={() => setSettings(true)}
-          title="Settings"
-          aria-label="Settings"
-        >
-          <Gear />
-        </button>
+        ))}
       </div>
 
+      {view === 'board' && (
+        <>
+          <select
+            className="filter-select project-filter"
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+          >
+            <option value="all">All projects</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+
+          <button className="btn" onClick={addProject} title="Add a project"><Plus /> <span className="btn-label">Project</span></button>
+
+          {searchBox}
+          <button
+            className={`btn attention-filter${attentionOnly ? ' on' : ''}`}
+            onClick={() => setAttentionOnly((v) => !v)}
+            aria-pressed={attentionOnly}
+            title={attentionTitle}
+          >
+            <Attention /> <span className="btn-label">Needs attention</span>
+            <span className={`filter-count${attentionCount > 0 ? ' hot' : ''}`}>{attentionCount}</span>
+          </button>
+          <button
+            className={`btn agent-filter${agentOnly ? ' on' : ''}`}
+            onClick={() => setAgentOnly((v) => !v)}
+            aria-pressed={agentOnly}
+            title={agentTitle}
+          >
+            <Bot size={14} /> <span className="btn-label">Agent changes</span>
+          </button>
+          {searchCount}
+        </>
+      )}
+
+      {status}
+
+      <span className="spacer" />
+      {liveBadge}
+      {archiveBtn}
+      {settingsBtn}
+    </div>
+  );
+
+  /** Open cards per project, for the sidebar's list. */
+  const openIn = new Map();
+  for (const c of cards) {
+    if (c.column_key !== 'done') openIn.set(c.project_id, (openIn.get(c.project_id) || 0) + 1);
+  }
+
+  const sideBar = (
+    <aside className="sidebar" aria-label="Navigation">
+      <div className="side-head">{brand}</div>
+      {boardSwitch}
+
+      <nav className="side-group" role="tablist" aria-label="View">
+        {VIEWS.map(([key, label, Icon]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={view === key}
+            className={`side-item${view === key ? ' on' : ''}`}
+            onClick={() => setView(key)}
+          >
+            <Icon /> {label}
+          </button>
+        ))}
+      </nav>
+
+      {view === 'board' && (
+        <>
+          <div className="side-title">Filters</div>
+          <div className="side-group">
+            <button
+              className={`side-item attention-filter${attentionOnly ? ' on' : ''}`}
+              onClick={() => setAttentionOnly((v) => !v)}
+              aria-pressed={attentionOnly}
+              title={attentionTitle}
+            >
+              <Attention size={15} /> Needs attention
+              <span className={`side-end filter-count${attentionCount > 0 ? ' hot' : ''}`}>{attentionCount}</span>
+            </button>
+            <button
+              className={`side-item agent-filter${agentOnly ? ' on' : ''}`}
+              onClick={() => setAgentOnly((v) => !v)}
+              aria-pressed={agentOnly}
+              title={agentTitle}
+            >
+              <Bot size={15} /> Agent changes
+            </button>
+          </div>
+
+          <div className="side-title">
+            Projects
+            <button className="side-add" onClick={addProject} title="Add a project" aria-label="Add a project"><Plus size={13} /></button>
+          </div>
+          <div className="side-group side-projects">
+            <button
+              className={`side-item${focus === 'all' ? ' on' : ''}`}
+              onClick={() => setFocus('all')}
+            >
+              <span className="side-dot all" /> All projects
+              <span className="side-end">{[...openIn.values()].reduce((n, v) => n + v, 0)}</span>
+            </button>
+            {projects.map((p) => {
+              const on = String(focus) === String(p.id);
+              return (
+                <button
+                  key={p.id}
+                  className={`side-item${on ? ' on' : ''}`}
+                  onClick={() => setFocus(on ? 'all' : String(p.id))}
+                  title={on ? 'Show every project again' : `Show only ${p.name}`}
+                >
+                  <span className="side-dot" style={{ background: p.color }} />
+                  <span className="side-name" dir="auto">{p.name}</span>
+                  <span className="side-end">{openIn.get(p.id) || ''}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <div className="side-foot">
+        {liveBadge}
+        <span className="spacer" />
+        {archiveBtn}
+        {settingsBtn}
+      </div>
+    </aside>
+  );
+
+  const slimBar = (
+    <div className="topbar slim">
+      {view === 'board' ? searchBox : <h1 className="view-title">{VIEWS.find(([k]) => k === view)?.[1]}</h1>}
+      {view === 'board' && searchCount}
+      {status}
+    </div>
+  );
+
+  const content = (
+    <>
       {view === 'notes' ? (
         <NoteBoard boardId={boardId} tick={tick} onError={setError} />
       ) : view === 'dashboard' ? (
@@ -479,6 +692,26 @@ export function App() {
         )}
       </div>
       )}
+    </>
+  );
+
+  return (
+    <div className={`app${sidebar ? ' with-sidebar' : ''}`}>
+      {sidebar ? (
+        <>
+          {sideBar}
+          <div className="main">
+            {slimBar}
+            {content}
+          </div>
+        </>
+      ) : (
+        <>
+          {topBar}
+          {content}
+        </>
+      )}
+
 
       {menu && (
         <CardMenu
@@ -508,6 +741,8 @@ export function App() {
         <SettingsModal
           theme={theme}
           setTheme={setTheme}
+          nav={nav}
+          setNav={setNav}
           compact={compact}
           setCompact={setCompact}
           rowCap={rowCap}

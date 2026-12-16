@@ -32,7 +32,8 @@ down, and gives you a board that updates while they work.
 ## The board
 
 Keep as many boards as you like — one for work, one for home. The switcher is
-in the top bar, and it remembers which one you had open. A project can be moved
+in the top bar, and it remembers which one you had open. If you prefer, Settings
+→ Navigation moves the views, filters and projects into a sidebar on the left. A project can be moved
 between boards, and deleting a board takes its projects with it.
 
 On a board, rows are projects. Columns are `To do`, `Next`, `Doing`, `Waiting`, `Review`
@@ -59,8 +60,14 @@ id 300. Board keys are for display.
 Cards carry a label colour, a due date, a flag, notes and a checklist. Late
 cards go red. Right-click one to recolour it, and name a colour to turn it into
 a real label such as "Blocked". The search box filters the whole board as you
-type — words, or a card like `#46` or `SCH-46` — and rows can be dragged into
-the order you want.
+type — words, or a card like `#46` or `SCH-46` — and Ctrl K (⌘K on a Mac) or
+`/` jumps to it. Rows can be dragged into the order you want.
+
+**Needs attention** narrows the board to what is waiting on you: cards in Review
+or Waiting, flagged, overdue or due today, or in progress with no change for a
+week. **Agent changes** shows only the cards an agent touched last, and those
+cards carry an **Agent** chip. Open a card to see its history: every move, who
+made it, and when.
 
 **Nothing is deleted.** Archiving takes a card off the board and keeps it, and
 an agent key cannot delete anything at all — only you can, from the archive.

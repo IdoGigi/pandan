@@ -4,6 +4,30 @@ Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### A calmer board
+
+- **Lighter to look at.** Rows are split by a hairline, not a full grid. Cards
+  are white with a soft edge, and titles are larger. A label colour now tints
+  the card rather than filling it. The Inter font ships with the app, so
+  nothing is fetched from elsewhere; Hebrew keeps the system font.
+- **Drawn icons** replace the text symbols (⠿ ▼ ⚠ ×), so they look the same on
+  every system.
+- **Column heads** have a coloured dot and say how many cards each column holds.
+- **Cards** put the ref, the flag and an **Agent** chip on one top line, with
+  the title under it. A card in Done gets a tick.
+- **Needs attention.** A new filter shows only what is waiting on you: cards in
+  Review or Waiting, flagged, overdue or due today, or in progress with no
+  change for 7 days. Its button carries the count.
+- **Jump to search** with Ctrl K (⌘K on a Mac), or `/` when you are not typing.
+  Esc clears the box, and a second Esc leaves it.
+- **Card history.** The card editor lists every step the card took, newest
+  first, with who moved it and when. The heading now names the project and the
+  ref. API: `GET /api/cards/:id/history`, and the board read carries each
+  card's `updated_at`.
+- **Sidebar, if you want it.** Settings → Navigation puts the views, filters
+  and projects in a sidebar on the left, with the search left at the top. The
+  top bar stays the default, and a phone always uses it.
+
 ### Claude Code plugin
 
 A plugin that shows which card a Claude Code session is working on. It lives in

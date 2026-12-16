@@ -52,6 +52,7 @@ export const api = {
   deleteUpdate: (id) => request('DELETE', `/updates/${id}`),
 
   getCard: (id) => request('GET', `/cards/${id}`),
+  cardHistory: (id) => request('GET', `/cards/${id}/history`),
   createCard: (data) => request('POST', '/cards', data),
   updateCard: (id, data) => request('PATCH', `/cards/${id}`, data),
   moveCard: (id, data) => request('POST', `/cards/${id}/move`, data),

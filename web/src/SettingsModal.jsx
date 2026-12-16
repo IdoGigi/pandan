@@ -9,6 +9,7 @@ import { LabelEditor } from './LabelEditor.jsx';
  */
 export function SettingsModal({
   theme, setTheme,
+  nav = 'top', setNav,
   compact, setCompact,
   rowCap, setRowCap,
   allFolded, onFoldAll,
@@ -55,6 +56,15 @@ export function SettingsModal({
               </button>
             </div>
           </div>
+
+          <div className="set-row">
+            <span>Navigation</span>
+            <div className="seg">
+              <button className={nav === 'top' ? 'on' : ''} onClick={() => setNav?.('top')}>Top bar</button>
+              <button className={nav === 'side' ? 'on' : ''} onClick={() => setNav?.('side')}>Sidebar</button>
+            </div>
+          </div>
+          <p className="set-hint">The sidebar keeps views, filters and projects down the left. A phone always uses the top bar.</p>
 
           <div className="set-row">
             <span>Card size</span>

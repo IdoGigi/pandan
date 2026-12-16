@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Bot } from './Icons.jsx';
+import { Alert, Bot, Calendar, Check, Checklist, Flag } from './Icons.jsx';
 
 export const CARD_COLORS = ['plain', 'lime', 'sky', 'amber', 'rose', 'violet'];
 
@@ -22,6 +22,7 @@ export function Card({ card, dragging, onOpen, onMenu, onDragStart, onDragEnd })
   const total = card.checks_total ?? 0;
   const done = card.checks_done ?? 0;
   const due = dueState(card.due_date);
+  const isAgent = card.last_actor_kind === 'agent';
 
   // Phones have no right-click, so a long press opens the menu instead. iPhones
   // send nothing for it; Android sends a contextmenu, which may beat the timer.
@@ -77,25 +78,35 @@ export function Card({ card, dragging, onOpen, onMenu, onDragStart, onDragEnd })
       }}
       title={card.notes || card.title}
     >
-      {card.flagged ? <span className="card-flag" /> : null}
-      {card.last_actor_kind === 'agent' && (
-        <span className="by-agent" title={`Last changed by ${card.last_actor}, an agent`}>
-          <Bot size={11} />
-        </span>
+      {(card.ref || card.flagged || isAgent) && (
+        <div className="card-top">
+          {card.column_key === 'done' && <span className="card-done" title="Done"><Check size={11} /></span>}
+          {/* A card made a moment ago has no ref yet, so nothing to show. */}
+          {card.ref && <span className="card-no" title={card.legacy_ref ? `Old board ref: ${card.legacy_ref}` : undefined}>{card.ref}</span>}
+          <span className="card-top-end">
+            {card.flagged ? <span className="card-flag" title="Flagged"><Flag size={11} /></span> : null}
+            {isAgent && (
+              <span className="by-agent" title={`Last changed by ${card.last_actor}, an agent`}>
+                <Bot size={11} /> Agent
+              </span>
+            )}
+          </span>
+        </div>
       )}
-      <div className="card-line">
-        <span className="card-title" dir="auto">{card.title}</span>
-        {/* A card made a moment ago has no ref yet, so nothing to show. */}
-        {card.ref && <span className="card-no" title={card.legacy_ref ? `Old board ref: ${card.legacy_ref}` : undefined}>{card.ref}</span>}
-      </div>
+      <span className="card-title" dir="auto">{card.title}</span>
       {(total > 0 || due) && (
         <div className="card-meta">
           {due && (
             <span className={`due due-${due}`} title={`Due ${card.due_date}`}>
-              {due === 'late' ? '⚠ ' : ''}{shortDate(card.due_date)}
+              {due === 'late' ? <Alert size={11} /> : <Calendar size={11} />}
+              {shortDate(card.due_date)}
             </span>
           )}
-          {total > 0 && <span>{done}/{total}</span>}
+          {total > 0 && (
+            <span className={done === total ? 'all-done' : undefined} title={`Checklist: ${done} of ${total} done`}>
+              <Checklist size={11} /> {done}/{total}
+            </span>
+          )}
         </div>
       )}
     </div>
