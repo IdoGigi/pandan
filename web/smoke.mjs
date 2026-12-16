@@ -190,6 +190,15 @@ function fakeFetch(url, opts = {}) {
   }
   if (path.startsWith('/cards/') && path.endsWith('/move')) return json({ id: 10 });
   if (path.startsWith('/cards/') && path.endsWith('/checks')) return json({ id: 99, text: body.text, done: 0, position: 1000 }, 201);
+  if (/^\/cards\/\d+\/history$/.test(path)) {
+    // Card 13 was made by you and then moved on by an agent; the others have no story yet.
+    if (path !== '/cards/13/history') return json([]);
+    return json([
+      { kind: 'created', from_column: null, to_column: 'todo', actor: 'you', actor_kind: 'owner', at: '2026-09-01 09:00:00', estimated: 1 },
+      { kind: 'moved', from_column: 'todo', to_column: 'doing', actor: 'Claude on laptop', actor_kind: 'agent', at: '2026-09-02 10:15:00', estimated: 0 },
+      { kind: 'moved', from_column: 'doing', to_column: 'review', actor: 'Claude on laptop', actor_kind: 'agent', at: '2026-09-02 11:40:00', estimated: 0 },
+    ]);
+  }
   if (/^\/cards\/\d+$/.test(path) && method === 'GET') {
     const card = state.cards.find((c) => c.id === Number(path.split('/')[2]));
     return json({ ...card, checklist: [{ id: 1, text: 'step one', done: 1, position: 1000 }] });
@@ -256,7 +265,19 @@ dom.window.document.head.insertAdjacentHTML(
 const g = globalThis;
 g.window = dom.window;
 g.localStorage = dom.window.localStorage;
-dom.window.matchMedia = dom.window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {} }));
+// Media queries answer from `media`, and `setMedia` fires the change, as a resized window would.
+const media = new Map();
+const mediaListeners = new Map();
+dom.window.matchMedia = (query) => ({
+  get matches() { return Boolean(media.get(query)); },
+  addEventListener(type, fn) { if (!mediaListeners.has(query)) mediaListeners.set(query, new Set()); mediaListeners.get(query).add(fn); },
+  removeEventListener(type, fn) { mediaListeners.get(query)?.delete(fn); },
+  addListener() {}, removeListener() {},
+});
+const setMedia = (query, on) => {
+  media.set(query, on);
+  for (const fn of mediaListeners.get(query) || []) fn();
+};
 g.document = dom.window.document;
 Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true, writable: true });
 g.HTMLElement = dom.window.HTMLElement;
@@ -310,7 +331,7 @@ console.error = (...args) => {
 const React = (await import('react')).default;
 const { createRoot } = await import('react-dom/client');
 const { act } = await import('react');
-const { App } = await import(pathToFileURL(outfile).href);
+const { App, needsAttention } = await import(pathToFileURL(outfile).href);
 
 const container = document.getElementById('root');
 let root = createRoot(container);
@@ -357,12 +378,13 @@ await step('board renders after load', () => {
 });
 
 await step('all six columns present, with Waiting under In progress', () => {
-  const heads = q('.head-col').map((n) => n.textContent);
+  const name = (n) => n.querySelector('.col-name')?.textContent;
+  const heads = q('.head-col').map(name);
   for (const label of ['To do', 'Next', 'Doing', 'Waiting', 'Review', 'Done']) {
     if (!heads.includes(label)) throw new Error(`missing column ${label}`);
   }
   const group = q('.head-group')[0].style.gridColumn;
-  const waiting = q('.head-col').find((n) => n.textContent === 'Waiting').style.gridColumn;
+  const waiting = q('.head-col').find((n) => name(n) === 'Waiting').style.gridColumn;
   if (group !== '3 / 6' || waiting !== '5') throw new Error(`In progress spans ${group}, Waiting sits at ${waiting}`);
   if (q('.list.waiting').length !== state.projects.length) throw new Error('every project should have a Waiting cell');
 });
@@ -1088,7 +1110,7 @@ await step('a new project goes on the board you are looking at', async () => {
 await step('an overdue card shows a late badge', () => {
   const late = container.querySelector('.due-late');
   if (!late) throw new Error('no overdue badge');
-  if (!late.textContent.includes('⚠')) throw new Error('overdue should be marked');
+  if (!late.querySelector('svg')) throw new Error('overdue should be marked with the drawn warning icon');
 });
 
 await step('text picks its own direction, so Hebrew reads right to left', () => {
@@ -1629,6 +1651,201 @@ await step('the card editor says who changed it', async () => {
   if (!modal.textContent.includes('Last changed by')) throw new Error('no provenance line');
   if (!modal.textContent.includes('an agent')) throw new Error('should say it was an agent');
   await click([...document.querySelectorAll('.modal-actions .btn')].find((b) => b.textContent === 'Cancel'));
+});
+
+await step('the card editor heads with the project and ref, and lists what happened, newest first', async () => {
+  await click(q('.card').find((c) => c.textContent.includes('Written by an agent')));
+  const modal = document.querySelector('.modal');
+  const head = modal.querySelector('.card-head');
+  if (!head?.textContent.includes('House chores') || !head.textContent.includes('WRK-4')) {
+    throw new Error(`the heading should name the project and the ref, got "${head?.textContent}"`);
+  }
+  const rows = [...modal.querySelectorAll('.history li')];
+  const said = rows.map((li) => li.querySelector('.history-step').textContent).join(' | ');
+  if (said !== 'Doing → Review | To do → Doing | Made in To do') throw new Error(`history reads "${said}"`);
+  const agent = rows[0].querySelector('.history-agent');
+  if (!agent?.textContent.includes('Claude on laptop') || !agent.querySelector('svg')) {
+    throw new Error('an agent step should name the agent, with the bot icon');
+  }
+  if (!rows[2].textContent.includes('You')) throw new Error('your own step should say You');
+  if (!rows[2].textContent.includes('about ')) throw new Error('a time filled in from older records should say "about"');
+  if (rows[1].textContent.includes('about ')) throw new Error('a recorded time should not say "about"');
+  if (!rows[0].classList.contains('to-review')) throw new Error('each step should carry the colour of where the card went');
+  const title = modal.querySelector('#card-title');
+  if (title?.value !== 'Written by an agent') throw new Error('the title should be the big field under the heading');
+  if (![...modal.querySelectorAll('label')].some((l) => l.htmlFor === 'card-title')) throw new Error('the title field has no label for a screen reader');
+  await click([...document.querySelectorAll('.modal-actions .btn')].find((b) => b.textContent === 'Cancel'));
+});
+
+await step('a card with no history yet has no empty History section', async () => {
+  await click(q('.card').find((c) => c.textContent.includes('Buy milk')));
+  const labels = [...document.querySelectorAll('.modal .field label')].map((l) => l.textContent);
+  if (labels.includes('History')) throw new Error('an empty History section is shown');
+  await click([...document.querySelectorAll('.modal-actions .btn')].find((b) => b.textContent === 'Cancel'));
+});
+
+await step('a card puts its ref, flag and Agent chip on one top line, and a done card is ticked', () => {
+  const card = (title) => q('.card').find((c) => c.querySelector('.card-title')?.textContent === title);
+  const chip = card('Written by an agent').querySelector('.card-top .by-agent');
+  if (chip?.textContent.trim() !== 'Agent') throw new Error(`the agent chip should read "Agent", got "${chip?.textContent}"`);
+  if (!card('Fix the sink').querySelector('.card-top .card-flag svg')) throw new Error('the flag should be a drawn icon on the top line');
+  if (card('Fix the sink').querySelector('.card-top').nextElementSibling?.className !== 'card-title') {
+    throw new Error('the title should come right under the top line');
+  }
+  const ticked = q('.card').filter((c) => c.querySelector('.card-done svg')).map((c) => c.querySelector('.card-title').textContent);
+  if (ticked.join() !== 'Sort donations') throw new Error(`only the done card should be ticked, got ${ticked}`);
+});
+
+await step('each column head has a dot and says how many cards it holds', () => {
+  for (const head of q('.head-col')) {
+    const key = [...head.querySelector('.col-dot').classList].find((c) => c !== 'col-dot');
+    const shown = q(`.cell.col-${key} .card`).length;
+    const said = head.querySelector('.col-count')?.textContent;
+    if (said !== String(shown)) throw new Error(`${key} says ${said} but shows ${shown}`);
+  }
+});
+
+const press = (init, target = document.body) => act(async () => {
+  target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+});
+
+await step('Ctrl K, or / when not typing, jumps to the search; Esc clears it, then lets go', async () => {
+  const search = container.querySelector('.search');
+  if (!container.querySelector('.search-box kbd')?.textContent.includes('K')) throw new Error('no shortcut hint in the search box');
+  search.blur();
+  await press({ key: 'k', ctrlKey: true });
+  await settle();
+  if (document.activeElement !== search) throw new Error('Ctrl K did not focus the search');
+  search.blur();
+  await press({ key: '/' });
+  await settle();
+  if (document.activeElement !== search) throw new Error('/ did not focus the search');
+
+  // A "/" typed into a field is just a character.
+  const typed = new dom.window.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+  await act(async () => { search.dispatchEvent(typed); });
+  if (typed.defaultPrevented) throw new Error('"/" typed in a field was swallowed');
+
+  await act(async () => { setNativeValue(search, 'sink'); });
+  await settle();
+  if (container.querySelector('.search-box kbd')) throw new Error('the hint should step aside once you type');
+  await press({ key: 'Escape' }, search);
+  if (search.value !== '') throw new Error('Esc should clear the search first');
+  await press({ key: 'Escape' }, search);
+  if (document.activeElement === search) throw new Error('a second Esc should leave the box');
+});
+
+await step('Ctrl K does nothing while a dialog is open', async () => {
+  await click(q('.card').find((c) => c.textContent.includes('Buy milk')));
+  const before = document.activeElement;
+  await press({ key: 'k', ctrlKey: true });
+  await settle();
+  if (document.activeElement === container.querySelector('.search')) throw new Error('the search took focus from the open dialog');
+  if (!document.querySelector('.overlay')) throw new Error('the dialog closed');
+  if (before !== document.activeElement) throw new Error('focus moved inside the dialog');
+  await click([...document.querySelectorAll('.modal-actions .btn')].find((b) => b.textContent === 'Cancel'));
+});
+
+await step('Needs attention counts and shows the cards waiting on you', async () => {
+  const btn = container.querySelector('.topbar .attention-filter');
+  if (!btn?.textContent.includes('Needs attention')) throw new Error('no Needs attention filter');
+  // WRK-2 is flagged and overdue, WRK-4 sits in Review; WRK-1 is fine and WRK-3 is done.
+  if (btn.querySelector('.filter-count')?.textContent !== '2') throw new Error(`count says ${btn.querySelector('.filter-count')?.textContent}`);
+  if (!btn.querySelector('.filter-count').classList.contains('hot')) throw new Error('a count above 0 should stand out');
+  await click(btn);
+  const titles = q('.card-title').map((n) => n.textContent).sort().join();
+  if (titles !== 'Fix the sink,Written by an agent') throw new Error(`showing ${titles}`);
+  if (btn.getAttribute('aria-pressed') !== 'true') throw new Error('the button should say it is on');
+  await click(btn);
+  if (q('.card-title').length < 4) throw new Error('turning it off did not bring the board back');
+});
+
+await step('the attention rule: review, waiting, flagged, due, or quiet for 7 days, never done', () => {
+  const now = Date.parse('2026-09-20T12:00:00Z');
+  const base = { column_key: 'doing', flagged: 0, due_date: null, updated_at: '2026-09-19 12:00:00' };
+  const cases = [
+    [{ ...base }, null],
+    [{ ...base, column_key: 'review' }, 'In Review'],
+    [{ ...base, column_key: 'waiting' }, 'Waiting'],
+    [{ ...base, flagged: 1 }, 'Flagged'],
+    [{ ...base, column_key: 'done', flagged: 1 }, null],
+    [{ ...base, updated_at: '2026-09-13 11:59:00' }, 'No change'],
+    [{ ...base, column_key: 'todo', updated_at: '2026-01-01 00:00:00' }, null],   // not started, so not stuck
+    [{ ...base, updated_at: undefined }, null],
+  ];
+  for (const [card, want] of cases) {
+    const got = needsAttention(card, now);
+    if (want === null ? got !== null : !got?.startsWith(want)) throw new Error(`${JSON.stringify(card)} gave ${got}`);
+  }
+});
+
+await step('settings can put the navigation in a sidebar', async () => {
+  const panel = await openSettings();
+  const row = [...panel.querySelectorAll('.set-row')].find((r) => r.textContent.startsWith('Navigation'));
+  if (!row) throw new Error('no Navigation setting');
+  const opts = [...row.querySelectorAll('button')].map((b) => b.textContent).join();
+  if (opts !== 'Top bar,Sidebar') throw new Error(`options are ${opts}`);
+  await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Sidebar'));
+  await closeSettings();
+  if (!container.querySelector('.app.with-sidebar .sidebar')) throw new Error('no sidebar');
+  if (container.querySelector('.topbar:not(.slim)')) throw new Error('the full top bar is still there');
+  if (!container.querySelector('.topbar.slim .search')) throw new Error('the search should stay at the top of the page');
+  if (dom.window.localStorage.getItem('kanban.nav') !== '"side"') throw new Error('the choice was not remembered');
+});
+
+await step('the sidebar holds the views, the filters and the projects', async () => {
+  const side = container.querySelector('.sidebar');
+  if (!side.querySelector('.board-select')) throw new Error('no board switch in the sidebar');
+  const views = [...side.querySelectorAll('[role="tab"]')].map((b) => b.textContent.trim()).join();
+  if (views !== 'Board,Notes,Dashboard') throw new Error(`views are ${views}`);
+  const attention = side.querySelector('.attention-filter');
+  if (attention?.querySelector('.filter-count')?.textContent !== '2') throw new Error('Needs attention should carry its count');
+  if (!side.querySelector('.agent-filter')) throw new Error('no agent filter');
+  const names = [...side.querySelectorAll('.side-projects .side-item')].map((b) => b.textContent.trim());
+  if (!names[0].startsWith('All projects')) throw new Error('the list should start with All projects');
+  if (!names.some((n) => n.startsWith('House chores'))) throw new Error('projects are not listed');
+  if (!side.querySelector('.side-foot .settings-btn')) throw new Error('settings should sit at the bottom');
+});
+
+await step('a project in the sidebar shows only that project, and again shows all', async () => {
+  const item = () => [...container.querySelectorAll('.side-projects .side-item')].find((b) => b.textContent.startsWith('Volunteering'));
+  await click(item());
+  const rows = q('.row-label .name').map((n) => n.textContent);
+  if (rows.join() !== 'Volunteering') throw new Error(`rows shown: ${rows}`);
+  if (!item().classList.contains('on')) throw new Error('the picked project is not marked');
+  await click(item());
+  if (q('.row-label').length < 2) throw new Error('clicking it again should show every project');
+});
+
+await step('the sidebar switches views, and the slim bar names the view away from the board', async () => {
+  const tab = (name) => [...container.querySelectorAll('.sidebar [role="tab"]')].find((b) => b.textContent.trim() === name);
+  await click(tab('Notes'));
+  if (container.querySelector('.view-title')?.textContent !== 'Notes') throw new Error('the slim bar should name Notes');
+  if (container.querySelector('.sidebar .side-projects')) throw new Error('the project list belongs to the board view');
+  await click(tab('Board'));
+  if (!container.querySelector('.board')) throw new Error('Board did not come back');
+});
+
+await step('a phone always gets the top bar, even with the sidebar chosen', async () => {
+  await act(async () => { setMedia('(max-width: 640px)', true); });
+  await settle();
+  if (container.querySelector('.sidebar')) throw new Error('the sidebar is shown on a phone');
+  if (!container.querySelector('.topbar:not(.slim) .search')) throw new Error('no top bar on a phone');
+  await act(async () => { setMedia('(max-width: 640px)', false); });
+  await settle();
+  if (!container.querySelector('.sidebar')) throw new Error('the sidebar did not come back on a wide screen');
+});
+
+await step('switching back to the top bar restores it', async () => {
+  const panel = await openSettings();
+  const row = [...panel.querySelectorAll('.set-row')].find((r) => r.textContent.startsWith('Navigation'));
+  await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Top bar'));
+  await closeSettings();
+  if (container.querySelector('.sidebar')) throw new Error('the sidebar is still there');
+  for (const sel of ['.board-select', '.project-filter', '.search', '.attention-filter', '.view-switch']) {
+    if (!container.querySelector(`.topbar ${sel}`)) throw new Error(`${sel} is missing from the top bar`);
+  }
+  if (dom.window.localStorage.getItem('kanban.nav') !== '"top"') throw new Error('the choice was not remembered');
 });
 
 await step('the project column stays pinned, the headers scroll away', async () => {

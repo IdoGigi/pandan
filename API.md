@@ -92,11 +92,14 @@ curl -s -H "$KEY" "$KB/board?board_id=1"
     {
       "id": 52, "ref": "HC-7", "legacy_ref": "WRK-7", "project_id": 1, "column_key": "todo",
       "title": "Buy milk", "notes": "", "color": "lime", "flagged": 0,
-      "position": 1000, "checks_total": 2, "checks_done": 1
+      "position": 1000, "checks_total": 2, "checks_done": 1,
+      "updated_at": "2026-10-02 09:14:00"
     }
   ]
 }
 ```
+
+`updated_at` is when the card last changed, in UTC.
 
 ## Projects
 
@@ -130,9 +133,24 @@ curl -s -H "$KEY" -H 'Content-Type: application/json' \
 | DELETE | `/cards/:id` | **Archives** it. Not destroyed, and restorable |
 | POST | `/cards/:id/restore` | Put an archived card back |
 | DELETE | `/cards/:id/permanent` | Really delete. Needs the password — an agent key gets `403` |
+| GET | `/cards/:id/history` | What happened to the card, oldest first. See below |
 | GET | `/cards?archived=true` | What is in the archive |
 
 `color` is one of: `plain`, `lime`, `sky`, `amber`, `rose`, `violet`.
+
+`GET /cards/:id/history` lists each step the card took: made, moved, archived
+or restored. `actor` says who (`you`, or the agent key's name) and
+`actor_kind` is `owner` or `agent`. `at` is in UTC. `estimated: 1` marks a step
+filled in from older records, so its time is a guess.
+
+```json
+[
+  { "kind": "created", "from_column": null, "to_column": "todo", "actor": "you",
+    "actor_kind": "owner", "at": "2026-10-01 08:00:00", "estimated": 0 },
+  { "kind": "moved", "from_column": "todo", "to_column": "review", "actor": "laptop agent",
+    "actor_kind": "agent", "at": "2026-10-02 09:14:00", "estimated": 0 }
+]
+```
 `flagged` shows a small red dot on the card.
 `due_date` is `YYYY-MM-DD`, or `""` to clear it. Late cards go red on the board.
 

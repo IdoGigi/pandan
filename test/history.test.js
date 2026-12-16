@@ -63,6 +63,31 @@ test("an agent key's moves are marked as the agent's", async () => {
   assert.deepEqual(history(card.id).map((e) => [e.actor, e.actor_kind]), [['builder', 'agent'], ['builder', 'agent']]);
 });
 
+test('the history route reads a card by its ref, oldest first, and says who did each step', async () => {
+  const token = (await server.call('POST', '/tokens', { name: 'reviewer' })).body.token;
+  const card = (await server.call('POST', '/cards', { project_id: projectId, title: 'h' })).body;
+  await server.call('POST', `/cards/${card.ref}/move`, { column_key: 'doing' }, token);
+  await server.call('POST', `/cards/${card.ref}/move`, { column_key: 'review' }, token);
+
+  const { status, body } = await server.call('GET', `/cards/${card.ref}/history`);
+  assert.equal(status, 200);
+  assert.deepEqual(body.map((e) => [e.kind, e.from_column, e.to_column, e.actor, e.actor_kind, e.estimated]), [
+    ['created', null, 'todo', 'you', 'owner', 0],
+    ['moved', 'todo', 'doing', 'reviewer', 'agent', 0],
+    ['moved', 'doing', 'review', 'reviewer', 'agent', 0],
+  ]);
+  assert.match(body[0].at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.deepEqual((await server.call('GET', `/cards/${card.id}/history`)).body.length, 3, 'the id works too');
+  assert.equal((await server.call('GET', '/cards/NOPE-999/history')).status, 404);
+});
+
+test('the board read carries when each card last changed', async () => {
+  const card = (await server.call('POST', '/cards', { project_id: projectId, title: 'i' })).body;
+  const board = (await server.call('GET', '/board')).body;
+  const row = board.cards.find((c) => c.id === card.id);
+  assert.match(row.updated_at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+});
+
 test('deleting a card for good removes its history', async () => {
   const card = (await server.call('POST', '/cards', { project_id: projectId, title: 'e' })).body;
   assert.equal(history(card.id).length, 1);

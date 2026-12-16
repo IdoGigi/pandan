@@ -1,23 +1,36 @@
 import { useRef, useState } from 'react';
 import { List } from './List.jsx';
+import { Chevron, Grip } from './Icons.jsx';
 
 export const COLUMN_LABELS = {
   todo: 'To do', next: 'Next', doing: 'Doing', waiting: 'Waiting', review: 'Review', done: 'Done',
 };
 const COLS = ['todo', 'next', 'doing', 'waiting', 'review', 'done'];
 
+/** One column heading: its dot, its name and how many cards it holds. */
+function ColHead({ col, count, className = '', style }) {
+  return (
+    <div className={`cell head-col ${className}`} style={style}>
+      <span className={`col-dot ${col}`} />
+      <span className="col-name">{COLUMN_LABELS[col]}</span>
+      <span className="col-count" title={`${count} card${count === 1 ? '' : 's'} in ${COLUMN_LABELS[col]}`}>{count}</span>
+    </div>
+  );
+}
+
 /** Header: "To do", "Review" and "Done" stand alone; "Next", "Doing" and "Waiting" sit under "In progress". */
-function Header() {
+function Header({ counts }) {
+  const n = (col) => counts.get(col) || 0;
   return (
     <>
       <div className="cell head-blank" style={{ gridColumn: 1, gridRow: '1 / 3' }} />
-      <div className="cell head-col" style={{ gridColumn: 2, gridRow: '1 / 3' }}>To do</div>
+      <ColHead col="todo" count={n('todo')} style={{ gridColumn: 2, gridRow: '1 / 3' }} />
       <div className="cell head-group" style={{ gridColumn: '3 / 6', gridRow: 1 }}>In progress</div>
-      <div className="cell head-col review-head" style={{ gridColumn: 6, gridRow: '1 / 3' }}>Review</div>
-      <div className="cell head-col last-col" style={{ gridColumn: 7, gridRow: '1 / 3' }}>Done</div>
-      <div className="cell head-col" style={{ gridColumn: 3, gridRow: 2 }}>Next</div>
-      <div className="cell head-col" style={{ gridColumn: 4, gridRow: 2 }}>Doing</div>
-      <div className="cell head-col" style={{ gridColumn: 5, gridRow: 2 }}>Waiting</div>
+      <ColHead col="review" count={n('review')} className="review-head" style={{ gridColumn: 6, gridRow: '1 / 3' }} />
+      <ColHead col="done" count={n('done')} className="last-col" style={{ gridColumn: 7, gridRow: '1 / 3' }} />
+      <ColHead col="next" count={n('next')} style={{ gridColumn: 3, gridRow: 2 }} />
+      <ColHead col="doing" count={n('doing')} style={{ gridColumn: 4, gridRow: 2 }} />
+      <ColHead col="waiting" count={n('waiting')} style={{ gridColumn: 5, gridRow: 2 }} />
     </>
   );
 }
@@ -34,11 +47,14 @@ export function Board({
 
   const byCell = new Map();
   const counts = new Map();
+  const perColumn = new Map();
+  const shown = new Set(projects.map((p) => p.id));
   for (const card of cards) {
     const key = `${card.project_id}:${card.column_key}`;
     if (!byCell.has(key)) byCell.set(key, []);
     byCell.get(key).push(card);
     counts.set(card.project_id, (counts.get(card.project_id) || 0) + 1);
+    if (shown.has(card.project_id)) perColumn.set(card.column_key, (perColumn.get(card.column_key) || 0) + 1);
   }
 
   return (
@@ -57,7 +73,7 @@ export function Board({
       ))}
     </div>
     <div className={`board${compact ? ' compact' : ''}`} style={{ '--row-cap': `${rowCap}px` }}>
-      <Header />
+      <Header counts={perColumn} />
 
       {projects.map((project, r) => {
         const row = r + 3;
@@ -96,7 +112,7 @@ export function Board({
                   }}
                   onDragEnd={() => { rowDrag.current = null; setOverRow(null); }}
                 >
-                  ⠿
+                  <Grip size={12} />
                 </span>
                 <button
                   className="row-fold"
@@ -104,7 +120,7 @@ export function Board({
                   title={isShut ? 'Show this project' : 'Fold this project away'}
                   aria-expanded={!isShut}
                 >
-                  {isShut ? '▶' : '▼'}
+                  <Chevron size={11} open={!isShut} />
                 </button>
                 <span className="dot" style={{ background: project.color }} />
                 <button
@@ -115,7 +131,10 @@ export function Board({
                   {project.name}
                 </button>
               </div>
-              <span className="row-count">{total === 0 ? 'no cards' : `${total} card${total === 1 ? '' : 's'}`}</span>
+              <span className="row-count">
+                {project.key && <><span className="row-key">{project.key}</span> · </>}
+                {total === 0 ? 'no cards' : `${total} card${total === 1 ? '' : 's'}`}
+              </span>
             </div>
 
             {isShut ? (
@@ -134,7 +153,7 @@ export function Board({
               COLS.map((col, c) => (
                 <div
                   key={col}
-                  className={`cell${c === COLS.length - 1 ? ' last-col' : ''}${col === phoneCol ? ' phone-col' : ' phone-off'}`}
+                  className={`cell col-${col}${c === COLS.length - 1 ? ' last-col' : ''}${col === phoneCol ? ' phone-col' : ' phone-off'}`}
                   style={{ gridColumn: c + 2, gridRow: row }}
                 >
                   <List

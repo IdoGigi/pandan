@@ -4,6 +4,50 @@ import { CARD_COLORS } from './Card.jsx';
 import { COLUMN_LABELS } from './Board.jsx';
 import { Dialog } from './Dialog.jsx';
 import { LabelEditor, SWATCH } from './LabelEditor.jsx';
+import { Bot, Close } from './Icons.jsx';
+
+/** "15 Dec, 10:06" in your own time; the server keeps UTC. */
+const when = (at) => new Date(`${at.replace(' ', 'T')}Z`).toLocaleString(undefined, {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+});
+
+/** One line of a card's history, in words. */
+function step(e) {
+  const col = (key) => COLUMN_LABELS[key] || key;
+  if (e.kind === 'created') return e.to_column ? `Made in ${col(e.to_column)}` : 'Made';
+  if (e.kind === 'moved') return e.from_column ? `${col(e.from_column)} → ${col(e.to_column)}` : `Moved to ${col(e.to_column)}`;
+  if (e.kind === 'archived') return 'Archived';
+  if (e.kind === 'restored') return e.to_column ? `Restored to ${col(e.to_column)}` : 'Restored';
+  return e.kind;
+}
+
+/** Newest first, each step with who took it and when. */
+function History({ events }) {
+  if (!events?.length) return null;
+  return (
+    <div className="field">
+      <label>History</label>
+      <ol className="history">
+        {[...events].reverse().map((e, i) => (
+          <li key={i} className={e.to_column ? `to-${e.to_column}` : ''}>
+            <span className="history-step">{step(e)}</span>
+            <span className="history-meta">
+              {e.actor && (
+                <span className={e.actor_kind === 'agent' ? 'history-agent' : undefined}>
+                  {e.actor_kind === 'agent' && <Bot size={11} />}
+                  {e.actor === 'you' ? 'You' : e.actor}
+                </span>
+              )}
+              <span title={e.estimated ? 'Filled in from older records, so the time is a guess' : undefined}>
+                {e.estimated ? 'about ' : ''}{when(e.at)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onSaved, onDeleted }) {
   const [card, setCard] = useState(null);
@@ -12,6 +56,14 @@ export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onS
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [naming, setNaming] = useState(false);
   const [error, setError] = useState('');
+  const [events, setEvents] = useState(null);
+
+  // The history is a nice-to-have: if it cannot be read, the editor works without it.
+  useEffect(() => {
+    let alive = true;
+    api.cardHistory(cardId).then((list) => alive && setEvents(list)).catch(() => {});
+    return () => { alive = false; };
+  }, [cardId]);
 
   useEffect(() => {
     let alive = true;
@@ -46,6 +98,7 @@ export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onS
   }
 
   const set = (patch) => setCard((c) => ({ ...c, ...patch }));
+  const home = projects.find((p) => p.id === card.project_id);
 
   async function save() {
     try {
@@ -90,13 +143,23 @@ export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onS
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>Edit card {card.ref && <span className="card-no big" title={card.legacy_ref ? `Old board ref: ${card.legacy_ref}` : undefined}>{card.ref}</span>}</h2>
+        <h2 className="card-head">
+          <span className="dot" style={{ background: home?.color }} />
+          <span className="crumb-project" dir="auto">{home?.name ?? 'Card'}</span>
+          {card.ref && (
+            <>
+              <span className="crumb-sep">/</span>
+              <span className="card-no big" title={card.legacy_ref ? `Old board ref: ${card.legacy_ref}` : undefined}>{card.ref}</span>
+            </>
+          )}
+        </h2>
 
         <div className="field">
-          <label>Title</label>
+          <label className="sr-only" htmlFor="card-title">Title</label>
           <textarea dir="auto"
-            className="textarea"
-            style={{ minHeight: 52 }}
+            id="card-title"
+            className="textarea title-input"
+            rows={1}
             value={card.title}
             autoFocus
             onChange={(e) => set({ title: e.target.value })}
@@ -198,7 +261,7 @@ export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onS
               <div key={row.id} className={`check-row${row.done ? ' done' : ''}`}>
                 <input type="checkbox" checked={!!row.done} onChange={() => toggleCheck(row)} />
                 <span className="txt" dir="auto">{row.text}</span>
-                <button className="btn btn-ghost" style={{ padding: '0 6px' }} onClick={() => removeCheck(row)}>×</button>
+                <button className="btn btn-ghost check-remove" onClick={() => removeCheck(row)} aria-label={`Remove "${row.text}"`} title="Remove"><Close size={12} /></button>
               </div>
             ))}
             <input dir="auto"
@@ -211,8 +274,10 @@ export function CardModal({ cardId, projects, labels = {}, boardId, onClose, onS
           </div>
         </div>
 
+        <History events={events} />
+
         {card.last_actor && (
-          <p className="dialog-msg" style={{ margin: '0 0 4px' }}>
+          <p className="dialog-msg provenance">
             Last changed by <b>{card.last_actor}</b>
             {card.last_actor_kind === 'agent' ? ' (an agent)' : ''}.
           </p>

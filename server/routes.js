@@ -196,7 +196,7 @@ api.get('/board', (req, res) => {
   const cards = db.prepare(
     `SELECT c.id, ${REF} AS ref, c.legacy_ref,
             c.project_id, c.column_key, c.title, c.notes, c.color, c.flagged, c.position,
-            c.due_date, c.last_actor, c.last_actor_kind,
+            c.due_date, c.last_actor, c.last_actor_kind, c.updated_at,
             (SELECT COUNT(*) FROM checks k WHERE k.card_id = c.id)                AS checks_total,
             (SELECT COUNT(*) FROM checks k WHERE k.card_id = c.id AND k.done = 1) AS checks_done
        FROM cards c
@@ -524,6 +524,20 @@ api.get('/cards/:id', (req, res) => {
     .prepare('SELECT id, text, done, position FROM checks WHERE card_id = ? ORDER BY position')
     .all(card.id);
   res.json(card);
+});
+
+/**
+ * What happened to one card, oldest first: made, moved between columns,
+ * archived, restored, and by whom. Rows marked `estimated` were filled in for
+ * cards older than the history itself, so their times are a best guess.
+ */
+api.get('/cards/:id/history', (req, res) => {
+  const card = findCard(req.params.id);
+  if (!card) return res.status(404).json({ error: 'card not found' });
+  res.json(db.prepare(
+    `SELECT kind, from_column, to_column, actor, actor_kind, at, estimated
+       FROM card_events WHERE card_id = ? ORDER BY at, id`
+  ).all(card.id));
 });
 
 api.post('/cards', (req, res) => {
