@@ -2,7 +2,7 @@
 
 Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
-## Unreleased
+## 1.2.0 — 2026-12-16
 
 ### A calmer board
 

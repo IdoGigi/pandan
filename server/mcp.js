@@ -58,7 +58,7 @@ const cardPath = (cardId, rest = '') => `/cards/${encodeURIComponent(cardId)}${r
 export function buildMcpServer(authorization) {
   const callApi = apiFor(authorization);
   const server = new McpServer(
-    { name: 'pandan', version: '1.1.0' },
+    { name: 'pandan', version: '1.2.0' },
     {
       instructions:
         'Pandan, a personal kanban board. There may be several boards, for example work and ' +
