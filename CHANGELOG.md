@@ -2,6 +2,18 @@
 
 Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
+## 1.5.0 — 2026-12-31
+
+- **See one category.** Click a category in the sidebar, or pick it in the top
+  bar's project list, and the board shows only its projects.
+- **Add a project inside a category** with the **+** beside its name. API and
+  MCP: `category_id` on `POST /projects` and `create_project`.
+- **Category colours.** Pick one when you add a category, or click its name on
+  the board. API: `color` on categories.
+- **The sidebar does more:** drag projects between categories, and add a
+  category, without going to the board.
+- **Drop a card anywhere in a column,** not only on the part its cards cover.
+
 ## 1.4.0 — 2026-12-31
 
 - **Categories in the sidebar.** The project list is grouped under the same
