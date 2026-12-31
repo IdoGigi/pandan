@@ -40,7 +40,7 @@ function Header({ counts }) {
  * With no categories it is a single group with no heading. `narrowed` means a
  * search or filter is on, so only groups with something to show are kept.
  */
-function groupRows(categories, projects, narrowed) {
+export function groupRows(categories, projects, narrowed) {
   if (categories.length === 0) return [{ id: null, projects }];
   const inGroup = (id) => projects.filter((p) => (p.category_id ?? null) === id);
   return [

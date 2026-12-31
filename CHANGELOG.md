@@ -2,6 +2,11 @@
 
 Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
+## 1.4.0 — 2026-12-31
+
+- **Categories in the sidebar.** The project list is grouped under the same
+  headings as the board, and folding one folds it in both places.
+
 ## 1.3.0 — 2026-12-31
 
 - **Project categories.** Group projects under headings you can fold, rename and

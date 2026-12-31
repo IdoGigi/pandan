@@ -33,6 +33,7 @@ const state = {
       archived_at: '2026-09-01 10:00' },
   ],
   categories: [],
+  nextCategoryId: 50, // never reused, like the server's
   archivedProjects: [
     { id: 8, name: 'Old garden plan', color: '#8899aa', position: 4000, archived: 1 },
   ],
@@ -165,7 +166,7 @@ function fakeFetch(url, opts = {}) {
     return json(row, 201);
   }
   if (/^\/boards\/\d+\/categories$/.test(path)) {
-    const row = { id: 50 + state.categories.length, name: body.name, position: (state.categories.length + 1) * 1000 };
+    const row = { id: state.nextCategoryId++, name: body.name, position: (state.categories.length + 1) * 1000 };
     state.categories = [...state.categories, row];
     return json(row, 201);
   }
@@ -1953,6 +1954,27 @@ await step('a project in the sidebar shows only that project, and again shows al
   if (!item().classList.contains('on')) throw new Error('the picked project is not marked');
   await click(item());
   if (q('.row-label').length < 2) throw new Error('clicking it again should show every project');
+});
+
+await step('the sidebar groups projects by category and folds with the board', async () => {
+  const list = () => q('.side-projects .side-item').slice(1).map((b) => {
+    const name = b.querySelector('.side-name').textContent;
+    return b.classList.contains('side-cat') ? `[${name}]` : name;
+  });
+  const expectList = (want) => { if (list().join() !== want.join()) throw new Error(`sidebar shows: ${list()}`); };
+  if (q('.side-cat').length) throw new Error('a heading showed up with no categories');
+  const rest = list().filter((name) => name !== 'Volunteering');
+  await addCategory('Clients');
+  await dragRow('Volunteering', q('.cat-head')[0]);
+  expectList(['[Clients]', 'Volunteering', '[No category]', ...rest]);
+  await click(q('.side-cat')[0]);
+  expectList(['[Clients]', '[No category]', ...rest]);
+  if (rowNames().includes('Volunteering')) throw new Error('the board did not fold with the sidebar');
+  await click(q('.side-cat')[0]);
+  await click(q('.cat-actions button')[2]);
+  await click(dialogButton('Delete category'));
+  await settle();
+  if (q('.side-cat').length) throw new Error('a heading stayed in the sidebar');
 });
 
 await step('the sidebar switches views, and the slim bar names the view away from the board', async () => {
