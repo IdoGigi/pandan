@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { List } from './List.jsx';
-import { Chevron, Grip } from './Icons.jsx';
+import { Arrow, Chevron, Close, Grip, Plus } from './Icons.jsx';
 
 export const COLUMN_LABELS = {
   todo: 'To do', next: 'Next', doing: 'Doing', waiting: 'Waiting', review: 'Review', done: 'Done',
@@ -35,12 +35,63 @@ function Header({ counts }) {
   );
 }
 
+/**
+ * The board's rows in groups: one per category, then the projects with none.
+ * With no categories it is a single group with no heading. `narrowed` means a
+ * search or filter is on, so only groups with something to show are kept.
+ */
+function groupRows(categories, projects, narrowed) {
+  if (categories.length === 0) return [{ id: null, projects }];
+  const inGroup = (id) => projects.filter((p) => (p.category_id ?? null) === id);
+  return [
+    ...categories.map((c, i) => ({
+      id: c.id, name: c.name, index: i, last: i === categories.length - 1, projects: inGroup(c.id),
+    })),
+    { id: null, name: 'No category', projects: inGroup(null) },
+  ].filter((g) => g.projects.length > 0 || (g.id !== null && !narrowed));
+}
+
+/** A category's heading. A project dropped on it goes to the top of the category. */
+function CategoryHead({ group, row, shut, over, dropProps, onToggle, onRename, onMove, onDelete }) {
+  const count = group.projects.length;
+  return (
+    <div style={{ display: 'contents' }} {...dropProps}>
+      <div className={`cell cat-head${over ? ' cat-over' : ''}`} style={{ gridColumn: '1 / -1', gridRow: row }}>
+        <div className="cat-inner">
+          <button
+            className="row-fold"
+            onClick={onToggle}
+            title={shut ? 'Show this category' : 'Fold this category away'}
+            aria-label={`${shut ? 'Show' : 'Fold'} ${group.name}`}
+            aria-expanded={!shut}
+          >
+            <Chevron size={12} open={!shut} />
+          </button>
+          {group.id === null
+            ? <span className="cat-name">{group.name}</span>
+            : <button className="cat-name" dir="auto" onClick={onRename} title="Rename this category">{group.name}</button>}
+          <span className="cat-count">{count} project{count === 1 ? '' : 's'}</span>
+          {group.id !== null && (
+            <span className="cat-actions">
+              <button disabled={group.index === 0} onClick={() => onMove(group.index - 1)} title="Move up" aria-label={`Move ${group.name} up`}><Arrow up /></button>
+              <button disabled={group.last} onClick={() => onMove(group.index + 1)} title="Move down" aria-label={`Move ${group.name} down`}><Arrow /></button>
+              <button onClick={onDelete} title="Delete this category" aria-label={`Delete ${group.name}`}><Close size={12} /></button>
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Board({
-  projects, cards, compact, rowCap, collapsed,
-  onToggleRow, onReorderProjects, onOpenCard, onCardMenu, onOpenProject, onAddCard, onDropCard,
+  projects, categories, narrowed, cards, compact, rowCap, collapsed, foldedCategories,
+  onToggleRow, onToggleCategory, onReorderProjects, onAddCategory, onRenameCategory, onMoveCategory, onDeleteCategory,
+  onOpenCard, onCardMenu, onOpenProject, onAddCard, onDropCard,
 }) {
   const drag = useRef(null);
   const rowDrag = useRef(null);
+  // What a dragged project is over: a project's id, or "cat:<id>" for a heading.
   const [overRow, setOverRow] = useState(null);
   // A phone has room for one column; the tabs above the board pick which.
   const [phoneCol, setPhoneCol] = useState('doing');
@@ -56,6 +107,42 @@ export function Board({
     counts.set(card.project_id, (counts.get(card.project_id) || 0) + 1);
     if (shown.has(card.project_id)) perColumn.set(card.column_key, (perColumn.get(card.column_key) || 0) + 1);
   }
+
+  /** Lets a dragged project (never a card) be dropped here, before `overId` or at the top of the category. */
+  const dropRow = (key, categoryId, overId) => ({
+    onDragOver: (e) => {
+      if (rowDrag.current === null) return;
+      e.preventDefault();
+      setOverRow(key);
+    },
+    onDragLeave: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setOverRow((now) => (now === key ? null : now));
+    },
+    onDrop: (e) => {
+      if (rowDrag.current === null) return;
+      e.preventDefault();
+      onReorderProjects(rowDrag.current, categoryId, overId);
+      rowDrag.current = null;
+      setOverRow(null);
+    },
+  });
+
+  // Every row has its place on the grid, so a heading takes a number too.
+  let nextRow = 3;
+  const rows = [];
+  for (const group of groupRows(categories, projects, narrowed)) {
+    const key = `cat:${group.id}`;
+    const shut = group.name !== undefined && !narrowed && foldedCategories.has(group.id);
+    if (group.name !== undefined) rows.push({ key, group, shut, row: nextRow++ });
+    if (!shut) for (const project of group.projects) rows.push({ key: project.id, group, project, row: nextRow++ });
+  }
+
+  /** Dragged down inside its own category a project lands below the row it is dropped on; else above it. */
+  const overClass = (group, project) => {
+    if (overRow !== project.id) return undefined;
+    const from = group.projects.findIndex((p) => p.id === rowDrag.current);
+    return from >= 0 && from < group.projects.indexOf(project) ? 'row-over-below' : 'row-over';
+  };
 
   return (
     <>
@@ -75,31 +162,34 @@ export function Board({
     <div className={`board${compact ? ' compact' : ''}`} style={{ '--row-cap': `${rowCap}px` }}>
       <Header counts={perColumn} />
 
-      {projects.map((project, r) => {
-        const row = r + 3;
+      {rows.map(({ key, group, shut, project, row }) => {
+        if (!project) {
+          return (
+            <CategoryHead
+              key={key}
+              group={group}
+              row={row}
+              shut={shut}
+              over={overRow === key}
+              dropProps={dropRow(key, group.id, null)}
+              onToggle={() => onToggleCategory(group.id)}
+              onRename={() => onRenameCategory(group.id)}
+              onMove={(index) => onMoveCategory(group.id, index)}
+              onDelete={() => onDeleteCategory(group.id)}
+            />
+          );
+        }
         const total = counts.get(project.id) || 0;
         const isShut = collapsed.has(project.id);
 
         return (
-          <div key={project.id} style={{ display: 'contents' }}>
-            <div
-              className={`cell row-label${overRow === project.id ? ' row-over' : ''}`}
-              style={{ gridColumn: 1, gridRow: row }}
-              onDragOver={(e) => {
-                // Only react to a row being dragged, never a card.
-                if (rowDrag.current === null) return;
-                e.preventDefault();
-                setOverRow(project.id);
-              }}
-              onDragLeave={() => setOverRow((id) => (id === project.id ? null : id))}
-              onDrop={(e) => {
-                if (rowDrag.current === null) return;
-                e.preventDefault();
-                onReorderProjects(rowDrag.current, project.id);
-                rowDrag.current = null;
-                setOverRow(null);
-              }}
-            >
+          <div
+            key={project.id}
+            className={overClass(group, project)}
+            style={{ display: 'contents' }}
+            {...dropRow(project.id, group.id, project.id)}
+          >
+            <div className="cell row-label" style={{ gridColumn: 1, gridRow: row }}>
               <div className="row-top">
                 <span
                   className="row-grip"
@@ -173,6 +263,11 @@ export function Board({
         );
       })}
     </div>
+    {!narrowed && (
+      <button className="add-category" onClick={onAddCategory} title="Add a category to group projects under">
+        <Plus size={12} /> Category
+      </button>
+    )}
     </>
   );
 }
