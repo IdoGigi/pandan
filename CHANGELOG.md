@@ -2,6 +2,18 @@
 
 Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
+## 1.3.0 — 2026-12-31
+
+- **Project categories.** Group projects under headings you can fold, rename and
+  reorder. Drag a project into one, or pick it in the project's window. Existing
+  projects start with none, and deleting a category keeps its projects. API:
+  `POST /boards/:id/categories`, `PATCH` and `DELETE /categories/:id`; MCP:
+  `create_category`, and `category_id` on `update_project`.
+- **Fixed: dragged projects jumped back.** Only the dragged project was saved,
+  so projects that shared a position fell back into the old order. The whole
+  order is saved now (`POST /projects/:id/move`), and a project can be dropped
+  anywhere on a row, not only on its name.
+
 ## 1.2.0 — 2026-12-16
 
 ### A calmer board

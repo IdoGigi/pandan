@@ -84,6 +84,17 @@ test('a category from another board, or bad input, is refused with a code', asyn
   await server.call('PATCH', `/projects/${ids.C}`, { board_id: boardId });
 });
 
+test('an agent can add a category and put a project in it, or take it out', async () => {
+  const made = await server.tool('create_category', { board_id: boardId, name: 'Agents' });
+  assert.equal(made.isError, false, String(made.data));
+  await server.tool('update_project', { project_id: ids.D, category_id: made.data.id });
+  const seen = await server.tool('get_board', { board_id: boardId });
+  assert.equal(seen.data.categories.at(-1).name, 'Agents');
+  assert.equal(seen.data.projects.find((p) => p.name === 'D').category_id, made.data.id);
+  const out = await server.tool('update_project', { project_id: ids.D, category_id: null });
+  assert.equal(out.data.category_id, null);
+});
+
 test('deleting a category keeps its projects', async () => {
   assert.equal((await server.call('DELETE', `/categories/${work.id}`)).status, 200);
   const { projects } = await board();
