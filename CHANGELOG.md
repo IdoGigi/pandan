@@ -2,6 +2,21 @@
 
 Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
+## 1.6.0 — 2026-12-31
+
+- **Done tidies itself.** Done cards with no change for 14 days wait behind an
+  "older" button. Nothing is archived or deleted, a search still finds them, and
+  Settings can show them all.
+- **Go through Review.** A button on the Review column shows its cards one at a
+  time, longest waiting first: Approve (to Done), Back to work (to Next), Skip
+  and Undo, by button or by the keys A, B, S and U.
+- **Old cards in To do** fade after 30 days without a change, unless they have a
+  flag or a due date. A button on the column lists them, to archive several at
+  once. API: `POST /cards/archive`.
+- **Fixed: a dropped card could land in the wrong place** when the column had
+  archived cards, when a search or filter was on, or when it moved down within
+  its own column.
+
 ## 1.5.0 — 2026-12-31
 
 - **See one category.** Click a category in the sidebar, or pick it in the top
