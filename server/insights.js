@@ -3,7 +3,7 @@
  * history in, lists of card ids out — a person clicks a number and sees
  * exactly the cards behind it.
  */
-import { db, COLUMNS } from './db.js';
+import { db, COLUMNS, boardProjects } from './db.js';
 
 export const QUIET_DAYS = 7;
 export const WEEKS = 12;
@@ -70,11 +70,9 @@ function stuckNow(open, tz, now) {
 
 /** Each active project, in the board's order, with its open cards by column and then its finished ones. */
 function workByProject(boardId, open, done) {
-  return db.prepare(
-    'SELECT id, name, color FROM projects WHERE board_id = ? AND archived = 0 ORDER BY position'
-  ).all(boardId).map((p) => {
-    const mine = (list) => list.filter((c) => c.project_id === p.id);
-    return { ...p, by_column: { ...inColumns(mine(open), OPEN), done: ids(mine(done)) } };
+  return boardProjects(boardId).map(({ id, name, color }) => {
+    const mine = (list) => list.filter((c) => c.project_id === id);
+    return { id, name, color, by_column: { ...inColumns(mine(open), OPEN), done: ids(mine(done)) } };
   });
 }
 

@@ -23,6 +23,16 @@ Older errors without a code are unchanged.
 | `PND-REF-012` | `POST /cards`, server start | A card's project has no key, so the card cannot be numbered. Should not happen: every start keys every project | Restart the server so its start-up pass gives the project a key |
 | `PND-REF-013` | `scripts/undo-project-refs.mjs` | No database file was given, or the undo failed. Nothing was changed | Pass the database path, or set `DB_PATH` |
 
+## CAT — project categories
+
+| Code | Where | What it means | What to do |
+| --- | --- | --- | --- |
+| `PND-CAT-001` | `POST /boards/:id/categories`, MCP `create_category` (404) | No board has that id | Read `GET /boards` for the ids |
+| `PND-CAT-002` | `POST /boards/:id/categories`, `PATCH /categories/:id`, MCP `create_category` (400) | The category name is empty | Send a `name` |
+| `PND-CAT-003` | `PATCH`, `DELETE /categories/:id` (404) | No category has that id; it may be deleted | Read `categories` in `GET /board` for the current ids |
+| `PND-CAT-004` | `PATCH /categories/:id` (400) | `index` is not a whole number of 0 or more | Send 0 for the top |
+| `PND-CAT-005` | `PATCH /projects/:id`, `POST /projects/:id/move`, MCP `update_project` (400) | `category_id` is not a category on the project's own board | Use an id from that board's `categories`, or null for no category |
+
 ## PRJ — project order
 
 | Code | Where | What it means | What to do |
