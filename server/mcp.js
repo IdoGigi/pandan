@@ -58,7 +58,7 @@ const cardPath = (cardId, rest = '') => `/cards/${encodeURIComponent(cardId)}${r
 export function buildMcpServer(authorization) {
   const callApi = apiFor(authorization);
   const server = new McpServer(
-    { name: 'pandan', version: '1.2.0' },
+    { name: 'pandan', version: '1.3.0' },
     {
       instructions:
         'Pandan, a personal kanban board. There may be several boards, for example work and ' +
@@ -101,8 +101,8 @@ export function buildMcpServer(authorization) {
   server.registerTool('get_board', {
     title: 'Get one board',
     description:
-      'Read every project and card on a board in one call. Returns the board key, project ids, names ' +
-      'and keys, and each card with its ref (like "CRC-3"), legacy_ref (its old board ref, or null), id, ' +
+      'Read every project and card on a board in one call. Returns the board key, the categories that group ' +
+      'its projects, project ids, names, keys and category_id, and each card with its ref (like "CRC-3"), legacy_ref (its old board ref, or null), id, ' +
       'project_id, column_key, title, notes, ' +
       'colour, flag and checklist progress. ' +
       'Leave board_id out for the first board. Start here so you have the ids the other tools need.',
@@ -139,8 +139,8 @@ export function buildMcpServer(authorization) {
   }, tool((args) => callApi('POST', '/projects', args)));
 
   server.registerTool('update_project', {
-    title: 'Rename or recolour a project',
-    description: 'Change a project name or colour, or archive it so it leaves the board.',
+    title: 'Rename, recolour or categorise a project',
+    description: 'Change a project name, colour or category, or archive it so it leaves the board.',
     inputSchema: {
       project_id: z.number().int().describe('Which project to change.'),
       name: z.string().min(1).optional().describe('New name.'),
@@ -148,9 +148,22 @@ export function buildMcpServer(authorization) {
       description: z.string().optional().describe('Free notes about the project. Replaces what is there.'),
       repo_url: z.string().optional().describe('Link to the code repo, for example a GitHub URL.'),
       board_id: z.number().int().optional().describe('Move the project to a different board.'),
+      category_id: z.number().int().nullable().optional().describe(
+        'Put the project under one of its board\'s categories (ids from get_board). Null takes it out.'),
       archived: z.boolean().optional().describe('True hides the project from the board.'),
     },
   }, tool(({ project_id, ...rest }) => callApi('PATCH', `/projects/${project_id}`, rest)));
+
+  server.registerTool('create_category', {
+    title: 'Add a project category',
+    description:
+      'Add a heading that groups projects on one board, for example "Clients". Check the categories in ' +
+      'get_board first, so you do not add one twice. Then use update_project with category_id to put projects in it.',
+    inputSchema: {
+      board_id: z.number().int().describe('Which board gets the category.'),
+      name: z.string().min(1).describe('The heading shown on the board.'),
+    },
+  }, tool(({ board_id, name }) => callApi('POST', `/boards/${board_id}/categories`, { name })));
 
   server.registerTool('add_project_link', {
     title: 'Add a link or contact to a project',

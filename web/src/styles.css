@@ -1061,7 +1061,70 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .row-grip:active { cursor: grabbing; }
 .row-label:hover .row-grip { color: var(--muted); }
-.row-label.row-over { box-shadow: inset 0 2px 0 var(--accent); }
+.row-over > .cell { box-shadow: inset 0 2px 0 var(--accent); }
+.row-over-below > .cell { box-shadow: inset 0 -2px 0 var(--accent); }
+
+/* ---------------- categories ----------------
+   A heading across the whole board. Its words stay at the left edge while the
+   board scrolls sideways. */
+.cat-head { background: var(--head-bg); }
+.cat-over { box-shadow: inset 0 -2px 0 var(--accent); }
+.cat-inner {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 14px 0 10px;
+}
+.cat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  unicode-bidi: plaintext;
+}
+span.cat-name { color: var(--muted); }
+button.cat-name:hover { color: var(--accent); }
+.cat-count { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); }
+.cat-actions { display: inline-flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
+.cat-head:hover .cat-actions, .cat-actions:focus-within { opacity: 1; }
+.cat-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+}
+.cat-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.cat-actions button:disabled { opacity: 0.35; cursor: default; }
+.add-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.add-category:hover { background: var(--hover); color: var(--text); }
 
 .chip {
   width: 9px;
@@ -1598,7 +1661,8 @@ input:not([type]), input[type='text'], input[type='search'], input[type='url'], 
 /* A touch screen has no hover, so the controls that wait for one always show.
    Some phones claim hover anyway; a coarse (finger) pointer gives them away. */
 @media (hover: none), (pointer: coarse) {
-  .add-card, .note-colors, .note-delete { opacity: 1; }
+  .add-card, .note-colors, .note-delete, .cat-actions { opacity: 1; }
+  .cat-actions button { width: 34px; height: 34px; }
   /* A long press on a card opens its menu, so the phone's own press-and-hold
      popup, text selection and drag stay out of the way. */
   .card { -webkit-touch-callout: none; -webkit-user-select: none; -webkit-user-drag: none; }

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   db, COLUMNS, CARD_COLORS, LINK_KINDS, nextPosition, safeUrl, defaultBoardId, cleanDate,
   createBoard, createProject, takeCardRef, projectKeyIssue, boardKeyIssue, inTransaction, recordEvent,
+  boardCategories, boardProjects,
 } from './db.js';
 import { createToken, requireOwner } from './auth.js';
 import { cleanKey, cleanProjectKey, parseRef, parseCardId } from './refs.js';
@@ -189,10 +190,8 @@ api.get('/board', (req, res) => {
   const board = db.prepare('SELECT id, name, key FROM boards WHERE id = ?').get(boardId);
   if (!board) return res.status(404).json({ error: 'board not found' });
 
-  const projects = db.prepare(
-    `SELECT id, name, key, color, position, archived FROM projects
-      WHERE archived = 0 AND board_id = ? ORDER BY position`
-  ).all(board.id);
+  const categories = boardCategories(board.id);
+  const projects = boardProjects(board.id);
   const cards = db.prepare(
     `SELECT c.id, ${REF} AS ref, c.legacy_ref,
             c.project_id, c.column_key, c.title, c.notes, c.color, c.flagged, c.position,
@@ -210,7 +209,7 @@ api.get('/board', (req, res) => {
       .map((l) => [l.color, l.name])
   );
 
-  res.json({ columns: COLUMNS, board, projects, cards, labels });
+  res.json({ columns: COLUMNS, board, categories, projects, cards, labels });
 });
 
 /** The dashboard's numbers for one board. `tz` is the browser's getTimezoneOffset(). */
@@ -223,6 +222,56 @@ api.get('/insights', (req, res) => {
   const data = buildInsights(boardId, { tz });
   if (!data) return res.status(404).json({ error: 'board not found' });
   res.json(data);
+});
+
+/* ---------------- categories ---------------- */
+
+const categoryById = (id) => db.prepare('SELECT id, board_id, name, position FROM categories WHERE id = ?').get(id);
+/** A slot in a list: left out means the end. */
+const badIndex = (index) => index !== undefined && (!Number.isInteger(index) || index < 0);
+/** Whether a project on this board may sit under `value`: one of the board's categories, or null for none. */
+const categoryFits = (value, boardId) => value === null
+  || (Number.isInteger(value) && categoryById(value)?.board_id === boardId);
+const NOT_ON_BOARD = 'category_id must be a category on the project\'s own board, or null for none';
+
+/** A heading that groups projects on one board. */
+api.post('/boards/:id/categories', (req, res) => {
+  const boardId = Number(req.params.id);
+  if (!db.prepare('SELECT id FROM boards WHERE id = ?').get(boardId)) {
+    return refused(res, 404, 'PND-CAT-001', 'no board with that id');
+  }
+  const name = clean(req.body?.name, 120);
+  if (!name) return refused(res, 400, 'PND-CAT-002', 'a category needs a name');
+  const info = db.prepare('INSERT INTO categories (board_id, name, position) VALUES (?, ?, ?)')
+    .run(boardId, name, nextPosition('categories', 'board_id = ?', [boardId]));
+  res.status(201).json(categoryById(Number(info.lastInsertRowid)));
+});
+
+/** Rename a category, or move it to a slot among its board's categories. */
+api.patch('/categories/:id', (req, res) => {
+  const row = categoryById(Number(req.params.id));
+  if (!row) return refused(res, 404, 'PND-CAT-003', 'no category with that id');
+  const name = req.body?.name === undefined ? row.name : clean(req.body.name, 120);
+  if (!name) return refused(res, 400, 'PND-CAT-002', 'a category needs a name');
+  const index = req.body?.index;
+  if (badIndex(index)) return refused(res, 400, 'PND-CAT-004', 'index must be a whole number, 0 or more');
+
+  inTransaction(() => {
+    db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(name, row.id);
+    if (index === undefined) return;
+    const order = boardCategories(row.board_id).map((c) => c.id).filter((id) => id !== row.id);
+    order.splice(index, 0, row.id);
+    const place = db.prepare('UPDATE categories SET position = ? WHERE id = ?');
+    order.forEach((id, i) => place.run((i + 1) * 1000, id));
+  });
+  res.json(categoryById(row.id));
+});
+
+/** Its projects stay on the board, with no category. */
+api.delete('/categories/:id', (req, res) => {
+  const info = db.prepare('DELETE FROM categories WHERE id = ?').run(Number(req.params.id));
+  if (!info.changes) return refused(res, 404, 'PND-CAT-003', 'no category with that id');
+  res.json({ deleted: true });
 });
 
 /* ---------------- projects ---------------- */
@@ -323,20 +372,27 @@ api.patch('/projects/:id', (req, res) => {
   const name = req.body?.name === undefined ? row.name : clean(req.body.name, 120);
   if (!name) return bad(res, 'name cannot be empty');
   const color = req.body?.color === undefined ? row.color : clean(req.body.color, 20);
-  const position = req.body?.position === undefined ? row.position : Number(req.body.position);
   const archived = req.body?.archived === undefined ? row.archived : (req.body.archived ? 1 : 0);
   if (req.body?.board_id !== undefined &&
       !db.prepare('SELECT id FROM boards WHERE id = ?').get(Number(req.body.board_id))) {
     return bad(res, 'board_id must be an existing board');
   }
   const boardId = req.body?.board_id === undefined ? row.board_id : Number(req.body.board_id);
+  // A category belongs to one board, so a project that changes board leaves it behind.
+  const categoryId = req.body?.category_id !== undefined ? req.body.category_id
+    : boardId === row.board_id ? row.category_id : null;
+  if (!categoryFits(categoryId, boardId)) return refused(res, 400, 'PND-CAT-005', NOT_ON_BOARD);
+  const position = req.body?.position !== undefined ? Number(req.body.position)
+    : categoryId !== row.category_id
+      ? nextPosition('projects', 'archived = 0 AND board_id = ? AND category_id IS ?', [boardId, categoryId])
+      : row.position;
   const description = req.body?.description === undefined ? row.description : clean(req.body.description, 5000);
   const repoUrl = req.body?.repo_url === undefined ? row.repo_url : clean(req.body.repo_url, 500);
   // Its cards go with it to another board, archived ones too, and keep their refs.
   db.prepare(
-    `UPDATE projects SET name=?, color=?, position=?, archived=?, description=?, repo_url=?, board_id=?
+    `UPDATE projects SET name=?, color=?, position=?, archived=?, description=?, repo_url=?, board_id=?, category_id=?
       WHERE id=?`
-  ).run(name, color, position, archived, description, repoUrl, boardId, row.id);
+  ).run(name, color, position, archived, description, repoUrl, boardId, categoryId, row.id);
   res.json(db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id));
 });
 
@@ -344,6 +400,29 @@ api.delete('/projects/:id', (req, res) => {
   const info = db.prepare('DELETE FROM projects WHERE id = ?').run(Number(req.params.id));
   if (!info.changes) return res.status(404).json({ error: 'project not found' });
   res.json({ deleted: true });
+});
+
+/**
+ * Drop a project at a slot in its category, or in another one; `category_id`
+ * null means no category. The whole category is renumbered in one go, so the
+ * order holds even when some projects shared a position.
+ */
+api.post('/projects/:id/move', (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND archived = 0').get(Number(req.params.id));
+  if (!row) return refused(res, 404, 'PND-PRJ-001', 'no active project with that id');
+  const index = req.body?.index;
+  if (badIndex(index)) return refused(res, 400, 'PND-PRJ-002', 'index must be a whole number, 0 or more');
+  const categoryId = req.body?.category_id === undefined ? row.category_id : req.body.category_id;
+  if (!categoryFits(categoryId, row.board_id)) return refused(res, 400, 'PND-CAT-005', NOT_ON_BOARD);
+
+  inTransaction(() => {
+    const order = boardProjects(row.board_id)
+      .filter((p) => p.category_id === categoryId && p.id !== row.id).map((p) => p.id);
+    order.splice(index ?? order.length, 0, row.id);
+    const place = db.prepare('UPDATE projects SET position = ?, category_id = ? WHERE id = ?');
+    order.forEach((id, i) => place.run((i + 1) * 1000, categoryId, id));
+  });
+  res.json(db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id));
 });
 
 /* ---------------- project links and contacts ---------------- */

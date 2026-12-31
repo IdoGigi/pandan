@@ -19,8 +19,9 @@ export function logAsMarkdown(project) {
 /** A safe file name from the project name: letters, digits and dashes only. */
 const fileSlug = (name) => (name.toLowerCase().replace(/[^a-z0-9֐-׿]+/g, '-').replace(/^-|-$/g, '') || 'project');
 
-export function ProjectModal({ projectId, onClose, onSaved, onDeleted, onOpenCard }) {
+export function ProjectModal({ projectId, categories, onClose, onSaved, onDeleted, onOpenCard }) {
   const [data, setData] = useState(null);
+  const [categoryId, setCategoryId] = useState(null);
   const [name, setName] = useState('');
   const [color, setColor] = useState('');
   const [description, setDescription] = useState('');
@@ -40,6 +41,7 @@ export function ProjectModal({ projectId, onClose, onSaved, onDeleted, onOpenCar
         setColor(d.color);
         setDescription(d.description || '');
         setRepoUrl(d.repo_url || '');
+        setCategoryId(d.category_id ?? null);
         setData(d);
       })
       .catch((e) => alive && setError(e.message));
@@ -68,7 +70,9 @@ export function ProjectModal({ projectId, onClose, onSaved, onDeleted, onOpenCar
   }
 
   const s = data.stats;
+  const recategorised = categoryId !== (data.category_id ?? null);
   const changed =
+    recategorised ||
     name.trim() !== data.name ||
     color !== data.color ||
     description !== (data.description || '') ||
@@ -109,6 +113,7 @@ export function ProjectModal({ projectId, onClose, onSaved, onDeleted, onOpenCar
     try {
       await api.updateProject(data.id, {
         name: name.trim(), color, description, repo_url: repoUrl,
+        ...(recategorised ? { category_id: categoryId } : {}),
       });
       onSaved();
       onClose();
@@ -183,6 +188,21 @@ export function ProjectModal({ projectId, onClose, onSaved, onDeleted, onOpenCar
             ))}
           </div>
         </div>
+
+        {categories.length > 0 && (
+          <div className="field">
+            <label htmlFor="project-category">Category</label>
+            <select
+              id="project-category"
+              className="select"
+              value={categoryId ?? ''}
+              onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">No category</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+        )}
 
         <div className="field">
           <label>About this project</label>

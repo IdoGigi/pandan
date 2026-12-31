@@ -64,6 +64,7 @@ export function App() {
   const [boards, setBoards] = useState([]);
   const [boardId, setBoardId] = useState(() => readSetting('boardId', null));
   const [projects, setProjects] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [cards, setCards] = useState([]);
   const [focus, setFocus] = useState('all');
   const [openCardId, setOpenCardId] = useState(null);
@@ -90,6 +91,8 @@ export function App() {
   const sidebar = nav === 'side' && !phone;
   const [rowCap, setRowCap] = useState(() => readSetting('rowCap', 240));
   const [collapsed, setCollapsed] = useState(() => new Set(readSetting('collapsed', [])));
+  // Category ids, and null for the "No category" group.
+  const [foldedCategories, setFoldedCategories] = useState(() => new Set(readSetting('foldedCategories', [])));
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(false);
   // 'board' is the kanban, 'notes' the sticky notes, 'dashboard' the numbers. Remembered per browser.
@@ -110,6 +113,7 @@ export function App() {
       const data = await api.board(wanted);
       setBoardId(data.board.id);
       setProjects(data.projects);
+      setCategories(data.categories || []);
       setCards(data.cards);
       setLabels(data.labels || {});
       setAuthed(true);
@@ -179,6 +183,7 @@ export function App() {
   useEffect(() => { writeSetting('nav', nav); }, [nav]);
   useEffect(() => { writeSetting('rowCap', rowCap); }, [rowCap]);
   useEffect(() => { writeSetting('collapsed', [...collapsed]); }, [collapsed]);
+  useEffect(() => { writeSetting('foldedCategories', [...foldedCategories]); }, [foldedCategories]);
 
   function toggleRow(id) {
     setCollapsed((prev) => {
@@ -327,22 +332,75 @@ export function App() {
     });
   }
 
-  /** Drop a project row above or below another, and save the new order. */
-  function reorderProjects(dragId, overId) {
-    if (dragId === overId) return;
-    const ordered = [...projects].sort((a, b) => a.position - b.position);
-    const from = ordered.findIndex((p) => p.id === dragId);
-    const to = ordered.findIndex((p) => p.id === overId);
-    if (from < 0 || to < 0) return;
+  /**
+   * Drop a project on another project, or on a category's heading (`overId`
+   * null) for the top of that category. `categoryId` null means no category.
+   */
+  function reorderProjects(dragId, categoryId, overId) {
+    const moved = projects.find((p) => p.id === dragId);
+    if (!moved || dragId === overId) return;
+    // The server sends projects in board order, so each category's are in order too.
+    const group = projects.filter((p) => (p.category_id ?? null) === categoryId);
+    const index = overId === null ? 0 : group.findIndex((p) => p.id === overId);
+    if (index < 0) return;
 
-    const [moved] = ordered.splice(from, 1);
-    ordered.splice(to, 0, moved);
+    const placed = group.filter((p) => p.id !== dragId);
+    placed.splice(index, 0, { ...moved, category_id: categoryId });
 
     const before = projects;
-    const spaced = ordered.map((p, i) => ({ ...p, position: (i + 1) * 1000 }));
-    setProjects(spaced);
-    const target = spaced.find((p) => p.id === dragId);
-    commit(() => api.updateProject(dragId, { position: target.position }), () => setProjects(before));
+    const others = projects.filter((p) => p.id !== dragId && (p.category_id ?? null) !== categoryId);
+    setProjects([...others, ...placed]);
+    commit(() => api.moveProject(dragId, { category_id: categoryId, index }), () => setProjects(before));
+  }
+
+  function toggleCategory(id) {
+    setFoldedCategories((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  function addCategory() {
+    setDialog({
+      kind: 'prompt',
+      title: 'New category',
+      placeholder: 'What the projects share, e.g. Clients',
+      confirmLabel: 'Add category',
+      onConfirm: (name) => {
+        setDialog(null);
+        commit(() => api.createCategory(boardId, name));
+      },
+    });
+  }
+
+  function renameCategory(id) {
+    const current = categories.find((c) => c.id === id);
+    setDialog({
+      kind: 'prompt',
+      title: 'Rename category',
+      initialValue: current.name,
+      confirmLabel: 'Save',
+      onConfirm: (name) => {
+        setDialog(null);
+        if (name !== current.name) commit(() => api.updateCategory(id, { name }));
+      },
+    });
+  }
+
+  function deleteCategory(id) {
+    const current = categories.find((c) => c.id === id);
+    setDialog({
+      kind: 'confirm',
+      title: `Delete the category "${current.name}"?`,
+      message: 'Its projects stay on the board, with no category.',
+      confirmLabel: 'Delete category',
+      danger: true,
+      onConfirm: () => {
+        setDialog(null);
+        commit(() => api.deleteCategory(id));
+      },
+    });
   }
 
   function addProject() {
@@ -675,12 +733,20 @@ export function App() {
         ) : (
           <Board
             projects={shown}
+            categories={categories}
+            narrowed={Boolean(filtering) || focus !== 'all'}
             cards={visibleCards}
             compact={compact}
             rowCap={rowCap}
             collapsed={collapsed}
+            foldedCategories={foldedCategories}
             onToggleRow={toggleRow}
+            onToggleCategory={toggleCategory}
             onReorderProjects={reorderProjects}
+            onAddCategory={addCategory}
+            onRenameCategory={renameCategory}
+            onMoveCategory={(id, index) => commit(() => api.updateCategory(id, { index }))}
+            onDeleteCategory={deleteCategory}
             onOpenCard={(card) => typeof card.id === 'number' && setOpenCardId(card.id)}
             onCardMenu={(card, x, y) => {
               if (typeof card.id === 'number') setMenu({ card, x, y });
@@ -774,6 +840,7 @@ export function App() {
       {openProjectId && (
         <ProjectModal
           projectId={openProjectId}
+          categories={categories}
           onClose={() => setOpenProjectId(null)}
           onSaved={load}
           onDeleted={load}

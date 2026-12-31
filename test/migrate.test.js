@@ -276,3 +276,13 @@ test('a 1.1.0 board, never numbered, gets refs and no old ones', async () => {
   assert.deepEqual(refsOf(old), { 1: 'HOM-1 / null', 2: 'WEB-1 / null', 3: 'HOM-2 / null' });
   assertCountersAhead(old);
 });
+
+test('an older board gets categories, with every project in none', async () => {
+  const old = join(dir, 'no-categories.db');
+  makePerBoardDatabase(old);
+  const server = await startServer(old);
+  const { body } = await server.call('GET', '/board');
+  await server.stop();
+  assert.deepEqual(body.categories, []);
+  assert.deepEqual(body.projects.map((p) => [p.name, p.category_id]), [['Chores', null], ['Caracal', null]]);
+});

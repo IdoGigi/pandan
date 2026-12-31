@@ -74,6 +74,17 @@ Each project has a **key**, such as `CRC`, and numbers its cards from 1. A card'
 | PATCH | `/boards/:id` | `{ "name?", "key?", "position?" }` |
 | DELETE | `/boards/:id` | Also deletes its projects and their cards. Refuses on the last board |
 
+## Categories
+
+A category is a heading that groups projects on one board. A project has one
+category or none.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/boards/:id/categories` | `{ "name" }` — added below the others |
+| PATCH | `/categories/:id` | `{ "name?", "index?" }`. `index` is its slot on the board, 0 at the top |
+| DELETE | `/categories/:id` | Its projects stay, with no category |
+
 ## Read one board
 
 One call gives an agent everything it needs. Leave `board_id` out for the first
@@ -87,7 +98,8 @@ curl -s -H "$KEY" "$KB/board?board_id=1"
 {
   "columns": ["todo", "next", "doing", "waiting", "review", "done"],
   "board": { "id": 1, "name": "Work", "key": "WRK" },
-  "projects": [{ "id": 1, "name": "House chores", "key": "HC", "color": "#c3d117", "position": 1000 }],
+  "categories": [{ "id": 3, "name": "Home", "position": 1000 }],
+  "projects": [{ "id": 1, "name": "House chores", "key": "HC", "color": "#c3d117", "position": 1000, "category_id": 3 }],
   "cards": [
     {
       "id": 52, "ref": "HC-7", "legacy_ref": "WRK-7", "project_id": 1, "column_key": "todo",
@@ -113,7 +125,8 @@ curl -s -H "$KEY" "$KB/board?board_id=1"
 | POST | `/projects/:id/updates` | `{ "text" }` — add a dated entry to the log |
 | DELETE | `/updates/:id` | Remove a log entry |
 | POST | `/projects` | `{ "name", "key?", "board_id?", "color?", "description?", "repo_url?" }`. Leave `key` out to get one from the name |
-| PATCH | `/projects/:id` | Any of `name`, `color`, `description`, `repo_url`, `board_id`, `position`, `archived`. `key` cannot change (`PND-REF-008`) |
+| PATCH | `/projects/:id` | Any of `name`, `color`, `description`, `repo_url`, `board_id`, `category_id` (null for none), `position`, `archived`. `key` cannot change (`PND-REF-008`). A new board clears the category |
+| POST | `/projects/:id/move` | `{ "category_id?", "index?" }` — its slot in its category, or in another. No `index` means the end |
 | DELETE | `/projects/:id` | Also deletes that project's cards |
 
 ```bash
@@ -429,7 +442,8 @@ Keep the password in an environment variable, never in the file:
 | `add_project_update` | Write a dated entry in the project's update log |
 | `get_card` | Read one card in full, including its checklist |
 | `create_project` | Add a project (a new row) |
-| `update_project` | Rename, recolour, or archive a project |
+| `update_project` | Rename, recolour, categorise, or archive a project |
+| `create_category` | Add a heading that groups projects on a board |
 | `create_card` | Add a card to a project |
 | `update_card` | Change a card's text, notes, colour, flag, project or column |
 | `move_card` | Move a card between columns or projects, and pick its place in the list |

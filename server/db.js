@@ -32,6 +32,14 @@ db.exec(`
     created_at TEXT    NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS categories (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    board_id   INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    name       TEXT    NOT NULL,
+    position   REAL    NOT NULL,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS cards (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -132,6 +140,8 @@ function addColumn(table, name, definition) {
 addColumn('projects', 'description', "TEXT NOT NULL DEFAULT ''");
 addColumn('projects', 'repo_url', "TEXT NOT NULL DEFAULT ''");
 addColumn('projects', 'board_id', 'INTEGER REFERENCES boards(id) ON DELETE CASCADE');
+// Deleting a category only takes the heading away; its projects stay.
+addColumn('projects', 'category_id', 'INTEGER REFERENCES categories(id) ON DELETE SET NULL');
 addColumn('cards', 'archived_at', 'TEXT');
 addColumn('cards', 'due_date', 'TEXT');
 addColumn('cards', 'last_actor', 'TEXT');
@@ -315,6 +325,24 @@ export function safeUrl(value) {
   } catch {
     return null;
   }
+}
+
+/** A board's categories, top to bottom. */
+export function boardCategories(boardId) {
+  return db.prepare('SELECT id, name, position FROM categories WHERE board_id = ? ORDER BY position, id').all(boardId);
+}
+
+/**
+ * A board's active projects as the board shows them: category by category, then
+ * the ones with no category. A project's position counts within its category.
+ */
+export function boardProjects(boardId) {
+  return db.prepare(
+    `SELECT p.id, p.name, p.key, p.color, p.position, p.archived, p.category_id
+       FROM projects p LEFT JOIN categories c ON c.id = p.category_id
+      WHERE p.archived = 0 AND p.board_id = ?
+      ORDER BY c.id IS NULL, c.position, c.id, p.position, p.id`
+  ).all(boardId);
 }
 
 /** Position for a new item at the end of a list. Gaps of 1000 leave room to insert between. */

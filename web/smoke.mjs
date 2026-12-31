@@ -32,6 +32,7 @@ const state = {
     { id: 77, number: 9, ref: 'WRK-9', title: 'an archived card', color: 'rose', project_name: 'House chores',
       archived_at: '2026-09-01 10:00' },
   ],
+  categories: [],
   archivedProjects: [
     { id: 8, name: 'Old garden plan', color: '#8899aa', position: 4000, archived: 1 },
   ],
@@ -163,6 +164,22 @@ function fakeFetch(url, opts = {}) {
     state.boards = [...state.boards, row];
     return json(row, 201);
   }
+  if (/^\/boards\/\d+\/categories$/.test(path)) {
+    const row = { id: 50 + state.categories.length, name: body.name, position: (state.categories.length + 1) * 1000 };
+    state.categories = [...state.categories, row];
+    return json(row, 201);
+  }
+  if (path.startsWith('/categories/')) {
+    const id = Number(path.split('/')[2]);
+    const row = state.categories.find((c) => c.id === id);
+    state.categories = state.categories.filter((c) => c.id !== id);
+    if (method === 'DELETE') {
+      state.projects = state.projects.map((p) => (p.category_id === id ? { ...p, category_id: null } : p));
+      return json({ deleted: true });
+    }
+    state.categories.splice(body.index ?? 0, 0, { ...row, name: body.name ?? row.name });
+    return json(row);
+  }
   if (path.startsWith('/boards/') && method === 'DELETE') {
     const id = Number(path.split('/')[2]);
     state.boards = state.boards.filter((b) => b.id !== id);
@@ -183,6 +200,7 @@ function fakeFetch(url, opts = {}) {
     return json({
       columns: ['todo', 'next', 'doing', 'waiting', 'review', 'done'],
       board: { id: board.id, name: board.name, key: board.key },
+      categories: empty ? [] : state.categories,
       projects: empty ? [] : state.projects,
       cards: empty ? [] : state.cards,
       labels: { rose: 'Blocked' },
@@ -232,6 +250,15 @@ function fakeFetch(url, opts = {}) {
   if (/\/links$/.test(path)) return json({ id: 9, kind: 'link', label: 'a', value: 'b', href: null }, 201);
   if (/\/updates$/.test(path)) return json({ id: 9, text: 'x', created_at: '2026-09-01 11:00:00' }, 201);
   if (path.startsWith('/links/') || path.startsWith('/updates/')) return json({ deleted: true });
+  if (/^\/projects\/\d+\/move$/.test(path)) {
+    const id = Number(path.split('/')[2]);
+    const moved = { ...state.projects.find((p) => p.id === id), category_id: body.category_id };
+    const rest = state.projects.filter((p) => p.id !== id);
+    const group = rest.filter((p) => (p.category_id ?? null) === body.category_id);
+    group.splice(body.index, 0, moved);
+    state.projects = [...rest.filter((p) => !group.includes(p)), ...group];
+    return json(moved);
+  }
   if (path.startsWith('/projects')) return json({ id: 3 }, 201);
   return json({ error: 'not found' }, 404);
 }
@@ -1294,6 +1321,117 @@ await step('project rows have a drag handle', () => {
   const grips = q('.row-grip');
   if (grips.length !== q('.row-label').length) throw new Error('not every row has a handle');
   if (grips[0].getAttribute('draggable') !== 'true') throw new Error('the handle is not draggable');
+});
+
+/** Drags a project by its handle and lets go over `target`. */
+const dragRow = async (name, target) => {
+  const row = q('.row-label').find((r) => r.textContent.includes(name));
+  const fire = (el, type) => act(async () => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { setData() {} } });
+    el.dispatchEvent(ev);
+  });
+  await fire(row.querySelector('.row-grip'), 'dragstart');
+  await fire(target, 'dragover');
+  await fire(target, 'drop');
+  await settle();
+};
+const rowNames = () => q('.row-label .name').map((n) => n.textContent);
+
+await step('a dragged project stays where it was dropped', async () => {
+  await dragRow('smart-city-dashboard', q('.row-label')[0]);
+  const last = sent.at(-1);
+  if (last.path !== '/projects/3/move' || last.body.index !== 0) throw new Error(`wrong move sent: ${JSON.stringify(last)}`);
+  if (rowNames()[0] !== 'smart-city-dashboard') throw new Error(`it jumped back: ${rowNames()}`);
+  await dragRow('smart-city-dashboard', q('.row-label')[2]);
+  if (rowNames()[2] !== 'smart-city-dashboard') throw new Error(`it jumped back: ${rowNames()}`);
+  // Anywhere on the row counts, not only its name.
+  await dragRow('smart-city-dashboard', q('.board .list')[0]);
+  if (rowNames()[0] !== 'smart-city-dashboard') throw new Error(`a drop on the cards was ignored: ${rowNames()}`);
+  await dragRow('smart-city-dashboard', q('.row-label')[2]);
+});
+
+/** The board as text, headings included: "[Clients] A | [No category] B". */
+const boardText = () => q('.cat-name, .row-label .name')
+  .map((el) => (el.classList.contains('cat-name') ? `[${el.textContent}]` : el.textContent)).join(' ');
+const dialogButton = (label) => [...document.querySelectorAll('.modal-sm .btn')].find((b) => b.textContent === label);
+const addCategory = async (name) => {
+  await click(q('.add-category')[0]);
+  const input = document.querySelector('.modal-sm .input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, name);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+  await click(dialogButton('Add category'));
+  await settle();
+};
+const expectBoard = (want) => { if (boardText() !== want) throw new Error(`board shows: ${boardText()}`); };
+
+await step('with no categories the board has no headings', () => {
+  if (q('.cat-head').length) throw new Error('a heading showed up');
+});
+
+await step('projects can be dragged into a category, and back out', async () => {
+  await addCategory('Clients');
+  await addCategory('Own');
+  expectBoard('[Clients] [Own] [No category] House chores Volunteering smart-city-dashboard');
+  await dragRow('Volunteering', q('.cat-head')[0]);
+  await dragRow('smart-city-dashboard', q('.row-label')[0]);
+  expectBoard('[Clients] smart-city-dashboard Volunteering [Own] [No category] House chores');
+  await dragRow('smart-city-dashboard', q('.cat-head')[2]);
+  expectBoard('[Clients] Volunteering [Own] [No category] smart-city-dashboard House chores');
+});
+
+await step('every heading and row has its own line on the grid', () => {
+  const lines = q('.cat-head, .row-label').map((el) => el.style.gridRow);
+  if (new Set(lines).size !== lines.length) throw new Error(`lines clash: ${lines}`);
+});
+
+await step('a category folds, moves and shows again under a search', async () => {
+  await click(q('.cat-head .row-fold')[0]);
+  expectBoard('[Clients] [Own] [No category] smart-city-dashboard House chores');
+  if (dom.window.localStorage.getItem('kanban.foldedCategories') !== '[50]') throw new Error('the fold is not remembered');
+  await click(q('.cat-actions button')[1]);
+  await settle();
+  expectBoard('[Own] [Clients] [No category] smart-city-dashboard House chores');
+  // Narrowed to one project, only its category shows, folded or not.
+  const pick = async (value) => {
+    const select = q('.project-filter')[0];
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+  };
+  await pick('2');
+  expectBoard('[Clients] Volunteering');
+  await pick('all');
+});
+
+await step('the project window sets the category', async () => {
+  await click(q('.row-label .name').find((n) => n.textContent === 'House chores'));
+  await settle();
+  const select = document.querySelector('#project-category');
+  await act(async () => {
+    select.value = '51';
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  await click([...document.querySelectorAll('.modal-actions .btn')].find((b) => b.textContent === 'Save'));
+  await settle();
+  const last = sent.at(-1);
+  if (last.path !== '/projects/1' || last.body.category_id !== 51) throw new Error(`sent ${JSON.stringify(last)}`);
+});
+
+await step('deleting a category asks first and keeps its projects', async () => {
+  for (let left = 2; left > 0; left -= 1) {
+    await click(q('.cat-actions button')[2]);
+    await click(dialogButton('Delete category'));
+    await settle();
+  }
+  if (q('.cat-head').length) throw new Error('a heading stayed');
+  if (rowNames().length !== 3) throw new Error(`projects lost: ${rowNames()}`);
+  // The later steps expect the order the board started with.
+  await dragRow('House chores', q('.row-label')[0]);
+  await dragRow('smart-city-dashboard', q('.row-label')[2]);
 });
 
 const openSettings = async () => {

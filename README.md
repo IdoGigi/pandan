@@ -39,6 +39,10 @@ between boards, and deleting a board takes its projects with it.
 On a board, rows are projects. Columns are `To do`, `Next`, `Doing`, `Waiting`, `Review`
 and `Done`, with `Next`, `Doing` and `Waiting` grouped under **In progress**.
 
+**Categories** group projects under a heading you can fold. Add one with
+**+ Category** under the board, then drag projects into it by their handle, or
+pick the category in the project's window.
+
 **Waiting** is for work that has started but is held up by someone or something
 else; say who or what in the card's notes.
 

@@ -71,6 +71,10 @@ export const Chevron = ({ size = 12, open = true }) => (
   </Line>
 );
 
+export const Arrow = ({ size = 12, up = false }) => (
+  <Line size={size} width={2.4}><path d={up ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'} /></Line>
+);
+
 /** Six dots: something you can pick up and drag. */
 export function Grip({ size = 12 }) {
   return (
