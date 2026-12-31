@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Board } from './Board.jsx';
+import { Board, groupRows } from './Board.jsx';
 import { CardModal } from './CardModal.jsx';
 import { ProjectModal } from './ProjectModal.jsx';
 import { Login } from './Login.jsx';
 import { Dialog } from './Dialog.jsx';
 import { CardMenu } from './ContextMenu.jsx';
 import { Logo } from './Logo.jsx';
-import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon } from './Icons.jsx';
+import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon, Chevron } from './Icons.jsx';
 import { dueState } from './Card.jsx';
 import { SettingsModal } from './SettingsModal.jsx';
 import { TokensModal } from './TokensModal.jsx';
@@ -684,19 +684,39 @@ export function App() {
               <span className="side-dot all" /> All projects
               <span className="side-end">{[...openIn.values()].reduce((n, v) => n + v, 0)}</span>
             </button>
-            {projects.map((p) => {
-              const on = String(focus) === String(p.id);
+            {groupRows(categories, projects, false).map((group) => {
+              const named = group.name !== undefined;
+              const shut = named && foldedCategories.has(group.id);
               return (
-                <button
-                  key={p.id}
-                  className={`side-item${on ? ' on' : ''}`}
-                  onClick={() => setFocus(on ? 'all' : String(p.id))}
-                  title={on ? 'Show every project again' : `Show only ${p.name}`}
-                >
-                  <span className="side-dot" style={{ background: p.color }} />
-                  <span className="side-name" dir="auto">{p.name}</span>
-                  <span className="side-end">{openIn.get(p.id) || ''}</span>
-                </button>
+                <Fragment key={`cat:${group.id}`}>
+                  {named && (
+                    <button
+                      className="side-item side-cat"
+                      onClick={() => toggleCategory(group.id)}
+                      aria-expanded={!shut}
+                      title={shut ? 'Show this category' : 'Fold this category away'}
+                    >
+                      <Chevron size={12} open={!shut} />
+                      <span className="side-name" dir="auto">{group.name}</span>
+                      <span className="side-end">{group.projects.reduce((n, p) => n + (openIn.get(p.id) || 0), 0) || ''}</span>
+                    </button>
+                  )}
+                  {!shut && group.projects.map((p) => {
+                    const on = String(focus) === String(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        className={`side-item${named ? ' in-cat' : ''}${on ? ' on' : ''}`}
+                        onClick={() => setFocus(on ? 'all' : String(p.id))}
+                        title={on ? 'Show every project again' : `Show only ${p.name}`}
+                      >
+                        <span className="side-dot" style={{ background: p.color }} />
+                        <span className="side-name" dir="auto">{p.name}</span>
+                        <span className="side-end">{openIn.get(p.id) || ''}</span>
+                      </button>
+                    );
+                  })}
+                </Fragment>
               );
             })}
           </div>

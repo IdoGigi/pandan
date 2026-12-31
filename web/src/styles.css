@@ -1791,6 +1791,10 @@ input:not([type]), input[type='text'], input[type='search'], input[type='url'], 
 .side-item.on > svg { color: var(--text); }
 .side-item.attention-filter.on, .side-item.agent-filter.on { background: var(--accent-soft); color: var(--accent); }
 .side-item.attention-filter.on > svg, .side-item.agent-filter.on > svg { color: var(--accent); }
+/* A category heading in the project list; its projects sit a step in. */
+.side-item.side-cat { margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.side-item.side-cat:hover { color: var(--text); }
+.side-item.in-cat { padding-inline-start: 22px; }
 .side-end { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .side-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .side-dot { width: 9px; height: 9px; border-radius: 3px; flex: 0 0 auto; margin: 0 3px; }
