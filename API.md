@@ -144,6 +144,7 @@ curl -s -H "$KEY" -H 'Content-Type: application/json' \
 | PATCH | `/cards/:id` | Any field. Changing project/column without a `position` sends it to the end |
 | POST | `/cards/:id/move` | `{ "column_key?", "project_id?", "index?" }` |
 | DELETE | `/cards/:id` | **Archives** it. Not destroyed, and restorable |
+| POST | `/cards/archive` | `{ "ids": [52, 53] }` — archive up to 500 cards at once, all or none |
 | POST | `/cards/:id/restore` | Put an archived card back |
 | DELETE | `/cards/:id/permanent` | Really delete. Needs the password — an agent key gets `403` |
 | GET | `/cards/:id/history` | What happened to the card, oldest first. See below |

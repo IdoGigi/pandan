@@ -9,6 +9,9 @@ import { CardMenu } from './ContextMenu.jsx';
 import { Logo } from './Logo.jsx';
 import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon } from './Icons.jsx';
 import { SideProjects } from './SideProjects.jsx';
+import { ReviewModal } from './ReviewModal.jsx';
+import { StaleModal } from './StaleModal.jsx';
+import { daysStill, isStale } from './age.js';
 import { dueState } from './Card.jsx';
 import { SettingsModal } from './SettingsModal.jsx';
 import { TokensModal } from './TokensModal.jsx';
@@ -22,7 +25,6 @@ const PROJECT_COLORS = ['#c3d117', '#4bb3d4', '#f0b429', '#e2725b', '#9b8ec4', '
 /** The same "gone quiet" the dashboard uses: in flight, untouched for a week. */
 const QUIET_DAYS = 7;
 const IN_FLIGHT = ['doing', 'waiting', 'review'];
-const DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Why a card needs you now, or null. Review waits for you to check it, Waiting
@@ -37,8 +39,7 @@ export function needsAttention(card, now = Date.now()) {
   const due = dueState(card.due_date);
   if (due === 'late') return 'Overdue';
   if (due === 'today') return 'Due today';
-  const changed = card.updated_at ? Date.parse(`${card.updated_at.replace(' ', 'T')}Z`) : NaN;
-  if (IN_FLIGHT.includes(card.column_key) && now - changed >= QUIET_DAYS * DAY) return `No change for ${QUIET_DAYS} days`;
+  if (IN_FLIGHT.includes(card.column_key) && daysStill(card, now) >= QUIET_DAYS) return `No change for ${QUIET_DAYS} days`;
   return null;
 }
 
@@ -76,6 +77,8 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [tokens, setTokens] = useState(false);
   const [archive, setArchive] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [tidying, setTidying] = useState(false);
   const [labels, setLabels] = useState({});
   const [search, setSearch] = useState('');
   const [agentOnly, setAgentOnly] = useState(false);
@@ -92,6 +95,7 @@ export function App() {
   const phone = useMedia('(max-width: 640px)');
   const sidebar = nav === 'side' && !phone;
   const [rowCap, setRowCap] = useState(() => readSetting('rowCap', 240));
+  const [hideOldDone, setHideOldDone] = useState(() => readSetting('hideOldDone', true) !== false);
   const [collapsed, setCollapsed] = useState(() => new Set(readSetting('collapsed', [])));
   // Category ids, and null for the "No category" group.
   const [foldedCategories, setFoldedCategories] = useState(() => new Set(readSetting('foldedCategories', [])));
@@ -184,6 +188,7 @@ export function App() {
   useEffect(() => { writeSetting('compact', compact); }, [compact]);
   useEffect(() => { writeSetting('nav', nav); }, [nav]);
   useEffect(() => { writeSetting('rowCap', rowCap); }, [rowCap]);
+  useEffect(() => { writeSetting('hideOldDone', hideOldDone); }, [hideOldDone]);
   useEffect(() => { writeSetting('collapsed', [...collapsed]); }, [collapsed]);
   useEffect(() => { writeSetting('foldedCategories', [...foldedCategories]); }, [foldedCategories]);
 
@@ -195,19 +200,24 @@ export function App() {
     });
   }
 
-  /** Run a write, but keep the UI honest: reload from the server, and roll back if it failed. */
+  /**
+   * Run a write, but keep the UI honest: reload from the server, and roll back
+   * if it failed. Resolves to whether it was saved.
+   */
   const commit = useCallback(async (fn, rollback) => {
     setBusy(true);
     setError('');
     try {
       await fn();
       await load();
+      return true;
     } catch (err) {
       if (err.unauthorized) setAuthed(false);
       else {
         setError(err.message);
         rollback?.();
       }
+      return false;
     } finally {
       setBusy(false);
     }
@@ -225,14 +235,19 @@ export function App() {
       () => setCards(before));
   }
 
-  /** Reorder locally first so the drop feels instant, then confirm with the server. */
-  function dropCard(card, projectId, columnKey, index) {
+  /**
+   * Put a card before the card `beforeId`, or at the end when that is null.
+   * Reorder locally first so the drop feels instant, then confirm with the server.
+   */
+  function dropCard(card, projectId, columnKey, beforeId) {
     const before = cards;
     const others = cards.filter((c) => c.id !== card.id);
     const target = others
       .filter((c) => c.project_id === projectId && c.column_key === columnKey)
       .sort((a, b) => a.position - b.position);
 
+    const at = target.findIndex((c) => c.id === beforeId);
+    const index = at < 0 ? target.length : at;
     const prev = target[index - 1]?.position;
     const next = target[index]?.position;
     const position =
@@ -241,9 +256,17 @@ export function App() {
       : next === undefined ? prev + 1000
       : (prev + next) / 2;
 
-    setCards([...others, { ...card, project_id: projectId, column_key: columnKey, position }]);
-    commit(() => api.moveCard(card.id, { project_id: projectId, column_key: columnKey, index }),
+    // The time in the server's own form, so a card dropped in Done does not count as old.
+    const updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    setCards([...others, { ...card, project_id: projectId, column_key: columnKey, position, updated_at }]);
+    return commit(() => api.moveCard(card.id, { project_id: projectId, column_key: columnKey, index }),
       () => setCards(before));
+  }
+
+  function archiveCards(ids) {
+    const before = cards;
+    setCards((list) => list.filter((c) => !ids.includes(c.id)));
+    return commit(() => api.archiveCards(ids), () => setCards(before));
   }
 
   /** Right-click edits show at once, then go to the server. */
@@ -476,6 +499,10 @@ export function App() {
   const needleCount = filtering
     ? `${visibleCards.length} card${visibleCards.length === 1 ? '' : 's'}`
     : null;
+
+  // What the two column tools work on: the cards you see, whatever is folded.
+  const seen = visibleCards.filter((c) => focused.has(c.project_id));
+  const staleCards = seen.filter((c) => isStale(c, now));
 
   let shown = projects.filter(inFocus);
   if (filtering) {
@@ -770,6 +797,10 @@ export function App() {
             onOpenProject={setOpenProjectId}
             onAddCard={addCard}
             onDropCard={dropCard}
+            hideOldDone={hideOldDone && !filtering}
+            staleCount={staleCards.length}
+            onStale={() => { setError(''); setTidying(true); }}
+            onReview={() => { setError(''); setReviewing(true); }}
           />
         )}
       </div>
@@ -809,9 +840,7 @@ export function App() {
           onMove={(columnKey) => {
             // Same as dropping it at the bottom of that column.
             const card = cards.find((c) => c.id === menu.card.id) || menu.card;
-            const end = cards.filter((c) => c.id !== card.id
-              && c.project_id === card.project_id && c.column_key === columnKey).length;
-            dropCard(card, card.project_id, columnKey, end);
+            dropCard(card, card.project_id, columnKey, null);
             setMenu(null);
           }}
         />
@@ -829,6 +858,8 @@ export function App() {
           setCompact={setCompact}
           rowCap={rowCap}
           setRowCap={setRowCap}
+          hideOldDone={hideOldDone}
+          setHideOldDone={setHideOldDone}
           allFolded={projects.length > 0 && collapsed.size === projects.length}
           onFoldAll={() => setCollapsed((prev) =>
             prev.size === projects.length ? new Set() : new Set(projects.map((p) => p.id)))}
@@ -844,6 +875,28 @@ export function App() {
           onOpenKeys={() => { setSettings(false); setTokens(true); }}
           onLogout={async () => { await api.logout(); setAuthed(false); }}
           onClose={() => setSettings(false)}
+        />
+      )}
+
+      {reviewing && (
+        <ReviewModal
+          cards={seen.filter((c) => c.column_key === 'review')}
+          projects={projects}
+          paused={openCardId !== null}
+          error={error}
+          onMove={(card, column) => dropCard(card, card.project_id, column, null)}
+          onOpenCard={setOpenCardId}
+          onClose={() => setReviewing(false)}
+        />
+      )}
+
+      {tidying && (
+        <StaleModal
+          cards={staleCards}
+          projects={projects}
+          error={error}
+          onArchive={archiveCards}
+          onClose={() => setTidying(false)}
         />
       )}
 

@@ -7,26 +7,27 @@ export const COLUMN_LABELS = {
 };
 const COLS = ['todo', 'next', 'doing', 'waiting', 'review', 'done'];
 
-/** One column heading: its dot, its name and how many cards it holds. */
-function ColHead({ col, count, className = '', style }) {
+/** One column heading: its dot, its name, how many cards it holds, and what can be done with them. */
+function ColHead({ col, count, action, className = '', style }) {
   return (
     <div className={`cell head-col ${className}`} style={style}>
       <span className={`col-dot ${col}`} />
       <span className="col-name">{COLUMN_LABELS[col]}</span>
       <span className="col-count" title={`${count} card${count === 1 ? '' : 's'} in ${COLUMN_LABELS[col]}`}>{count}</span>
+      {action}
     </div>
   );
 }
 
 /** Header: "To do", "Review" and "Done" stand alone; "Next", "Doing" and "Waiting" sit under "In progress". */
-function Header({ counts }) {
+function Header({ counts, actions }) {
   const n = (col) => counts.get(col) || 0;
   return (
     <>
       <div className="cell head-blank" style={{ gridColumn: 1, gridRow: '1 / 3' }} />
-      <ColHead col="todo" count={n('todo')} style={{ gridColumn: 2, gridRow: '1 / 3' }} />
+      <ColHead col="todo" count={n('todo')} action={actions.todo} style={{ gridColumn: 2, gridRow: '1 / 3' }} />
       <div className="cell head-group" style={{ gridColumn: '3 / 6', gridRow: 1 }}>In progress</div>
-      <ColHead col="review" count={n('review')} className="review-head" style={{ gridColumn: 6, gridRow: '1 / 3' }} />
+      <ColHead col="review" count={n('review')} action={actions.review} className="review-head" style={{ gridColumn: 6, gridRow: '1 / 3' }} />
       <ColHead col="done" count={n('done')} className="last-col" style={{ gridColumn: 7, gridRow: '1 / 3' }} />
       <ColHead col="next" count={n('next')} style={{ gridColumn: 3, gridRow: 2 }} />
       <ColHead col="doing" count={n('doing')} style={{ gridColumn: 4, gridRow: 2 }} />
@@ -90,7 +91,7 @@ export function Board({
   projects, categories, narrowed, cards, compact, rowCap, collapsed, foldedCategories,
   onToggleRow, onToggleCategory, onReorderProjects, onAddProject, onAddCategory, onEditCategory,
   onMoveCategory, onDeleteCategory,
-  onOpenCard, onCardMenu, onOpenProject, onAddCard, onDropCard,
+  onOpenCard, onCardMenu, onOpenProject, onAddCard, onDropCard, hideOldDone, staleCount, onStale, onReview,
 }) {
   const drag = useRef(null);
   const rowDrag = useRef(null);
@@ -147,6 +148,17 @@ export function Board({
     return from >= 0 && from < group.projects.indexOf(project) ? 'row-over-below' : 'row-over';
   };
 
+  const actions = {
+    todo: staleCount > 0 && (
+      <button className="col-action" onClick={onStale} title="See the old cards here, and archive the ones you no longer need">
+        {staleCount} old
+      </button>
+    ),
+    review: perColumn.get('review') > 0 && (
+      <button className="col-action" onClick={onReview} title="Go through these cards one by one">Start</button>
+    ),
+  };
+
   return (
     <>
     <div className="seg col-tabs" role="tablist" aria-label="Column">
@@ -162,8 +174,10 @@ export function Board({
         </button>
       ))}
     </div>
+    {/* A phone has no column headings, so what they offer sits under the tabs. */}
+    {actions[phoneCol] && <div className="phone-action">{actions[phoneCol]}</div>}
     <div className={`board${compact ? ' compact' : ''}`} style={{ '--row-cap': `${rowCap}px` }}>
-      <Header counts={perColumn} />
+      <Header counts={perColumn} actions={actions} />
 
       {rows.map(({ key, group, shut, project, row }) => {
         if (!project) {
@@ -254,6 +268,7 @@ export function Board({
                     projectId={project.id}
                     columnKey={col}
                     cards={byCell.get(`${project.id}:${col}`) || []}
+                    hideOld={hideOldDone && col === 'done'}
                     drag={drag}
                     onOpenCard={onOpenCard}
                     onCardMenu={onCardMenu}

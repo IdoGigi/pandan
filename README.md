@@ -45,6 +45,11 @@ press the **+** beside its name to make a project there. A category can have a
 colour; click its name on the board to change it. In the sidebar, click a
 category to see only its projects.
 
+**Keeping it calm.** Done cards untouched for 14 days hide behind an "older"
+button. To do cards untouched for 30 days fade, and **old** on the column lists
+them so you can archive several at once. **Start** on the Review column
+shows its cards one by one, to approve or send back.
+
 **Waiting** is for work that has started but is held up by someone or something
 else; say who or what in the card's notes.
 

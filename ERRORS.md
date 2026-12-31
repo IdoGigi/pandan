@@ -33,6 +33,13 @@ Older errors without a code are unchanged.
 | `PND-CAT-004` | `PATCH /categories/:id` (400) | `index` is not a whole number of 0 or more | Send 0 for the top |
 | `PND-CAT-005` | `POST /projects`, `PATCH /projects/:id`, `POST /projects/:id/move`, MCP `create_project`, `update_project` (400) | `category_id` is not a category on the project's own board | Use an id from that board's `categories`, or null for no category |
 
+## CRD — cards
+
+| Code | Where | What it means | What to do |
+| --- | --- | --- | --- |
+| `PND-CRD-001` | `POST /cards/archive` (400) | `ids` is not a list of 1 to 500 whole numbers | Send card ids from `GET /board`, not refs |
+| `PND-CRD-002` | `POST /cards/archive` (404) | One of the cards was deleted for good. Nothing was archived | Read the board again and send the ids it has now |
+
 ## PRJ — project order
 
 | Code | Where | What it means | What to do |

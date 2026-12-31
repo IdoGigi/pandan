@@ -731,8 +731,10 @@ api.post('/cards/:id/move', (req, res) => {
     return bad(res, 'project_id must be an existing project');
   }
 
+  // Only the cards on the board count towards `index`; archived ones are not seen there.
   const siblings = db.prepare(
-    'SELECT id, position FROM cards WHERE project_id = ? AND column_key = ? AND id <> ? ORDER BY position'
+    `SELECT id, position FROM cards
+      WHERE project_id = ? AND column_key = ? AND id <> ? AND archived_at IS NULL ORDER BY position`
   ).all(projectId, column, card.id);
 
   const raw = req.body?.index;
@@ -759,23 +761,39 @@ api.post('/cards/:id/move', (req, res) => {
   res.json(cardById(card.id));
 });
 
+/** Puts a card away, unless it already is. Call it inside a transaction. */
+function archiveCard(req, card) {
+  const { changes } = db
+    .prepare(`UPDATE cards SET archived_at = ${NOW}, updated_at = ${NOW}
+               WHERE id = ? AND archived_at IS NULL`)
+    .run(card.id);
+  if (!changes) return false;
+  logEvent(req, card.id, 'archived', card.column_key, null);
+  stamp(req, card.id);
+  return true;
+}
+
 /**
  * Archive rather than delete. Anything with a key can call this, and a card put
  * away by mistake — by you or by an agent — can always be brought back.
  */
 api.delete('/cards/:id', (req, res) => {
   const card = findCard(req.params.id);
-  const archived = card && inTransaction(() => {
-    const { changes } = db
-      .prepare(`UPDATE cards SET archived_at = ${NOW}, updated_at = ${NOW}
-                 WHERE id = ? AND archived_at IS NULL`)
-      .run(card.id);
-    if (changes) logEvent(req, card.id, 'archived', card.column_key, null);
-    return changes;
-  });
+  const archived = card && inTransaction(() => archiveCard(req, card));
   if (!archived) return res.status(404).json({ error: 'no live card with that id' });
-  stamp(req, card.id);
   res.json({ archived: true });
+});
+
+/** Archive several cards at once: all of them, or none if one id is unknown. */
+api.post('/cards/archive', (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 500 || !ids.every(Number.isInteger)) {
+    return refused(res, 400, 'PND-CRD-001', 'ids must be a list of 1 to 500 card ids');
+  }
+  const cards = [...new Set(ids)].map((id) => findCard(id));
+  if (!cards.every(Boolean)) return refused(res, 404, 'PND-CRD-002', 'one of those cards no longer exists');
+  const archived = inTransaction(() => cards.filter((card) => archiveCard(req, card)).length);
+  res.json({ archived });
 });
 
 api.post('/cards/:id/restore', (req, res) => {

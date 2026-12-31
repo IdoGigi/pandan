@@ -1,12 +1,19 @@
 import { useRef, useState } from 'react';
 import { Card } from './Card.jsx';
+import { DONE_DAYS, isOldDone } from './age.js';
 
-/** One grid cell: the cards of a single project in a single column. */
-export function List({ projectId, columnKey, cards, drag, onOpenCard, onCardMenu, onAddCard, onDropCard }) {
+/**
+ * One grid cell: the cards of a single project in a single column. With
+ * `hideOld`, old Done cards wait behind a button.
+ */
+export function List({ projectId, columnKey, cards: all, hideOld, drag, onOpenCard, onCardMenu, onAddCard, onDropCard }) {
   const ref = useRef(null);
   const [dropIndex, setDropIndex] = useState(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [showOld, setShowOld] = useState(false);
+  const old = hideOld ? all.filter((c) => isOldDone(c)).length : 0;
+  const cards = old > 0 && !showOld ? all.filter((c) => !isOldDone(c)) : all;
 
   /** Where would the dragged card land, given the pointer's Y position? */
   function indexAt(clientY) {
@@ -30,7 +37,9 @@ export function List({ projectId, columnKey, cards, drag, onOpenCard, onCardMenu
     const card = drag.current;
     const index = dropIndex ?? indexAt(e.clientY);
     setDropIndex(null);
-    if (card) onDropCard(card, projectId, columnKey, index);
+    // Say which card it lands before, not its slot: some cards may be hidden here.
+    const before = cards.slice(index).find((c) => c.id !== card?.id);
+    if (card) onDropCard(card, projectId, columnKey, before?.id ?? null);
   }
 
   function commitDraft() {
@@ -72,6 +81,16 @@ export function List({ projectId, columnKey, cards, drag, onOpenCard, onCardMenu
       ))}
 
       {dropIndex === cards.length && <div className="drop-line" />}
+
+      {old > 0 && (
+        <button
+          className="old-done"
+          onClick={() => setShowOld((v) => !v)}
+          title={`Done cards with no change for ${DONE_DAYS} days`}
+        >
+          {showOld ? 'Hide older' : `${old} older`}
+        </button>
+      )}
 
       {adding ? (
         <textarea dir="auto"
