@@ -208,6 +208,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* What a column offers: old cards to tidy, or a review to go through. */
+.col-action {
+  border: none;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-2);
+  padding: 3px 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.col-action:hover { color: var(--accent); }
+.phone-action { display: none; }
 .col-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--col-todo); }
 .col-dot.next { background: var(--col-next); }
 .col-dot.doing { background: var(--col-doing); }
@@ -394,6 +407,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
   white-space: pre-wrap;
 }
 .list.done .card-title { color: var(--text-2); }
+
+/* Old and untouched: it steps back until you point at it. */
+.card.stale:not(:hover) { opacity: 0.55; }
+.old-done {
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  padding: 4px 6px;
+  font-size: 12px;
+  text-align: start;
+}
+.old-done:hover { background: var(--hover); color: var(--text); }
 
 /* Compact keeps a long title to two lines; the full text is in the tooltip. */
 .board.compact .card-title {
@@ -592,6 +618,28 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---------------- project panel ---------------- */
 
 .modal-wide { width: min(620px, 100%); }
+
+/* ---------------- going through Review, and old cards ---------------- */
+.review-top { display: flex; align-items: baseline; justify-content: space-between; }
+.review-left { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.review-card { min-height: 220px; }
+.review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+.review-meta .dot { width: 9px; height: 9px; border-radius: 3px; margin-inline-end: -6px; }
+.review-card h3 { margin: 12px 0 8px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.review-notes { margin: 0 0 14px; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.review-actions kbd {
+  margin-inline-start: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  opacity: 0.65;
+}
+.stale-list { max-height: 52vh; overflow-y: auto; }
+.stale-list section { margin-bottom: 14px; }
+.stale-row { display: flex; align-items: center; gap: 9px; padding: 6px 4px; border-radius: 6px; font-size: 13.5px; cursor: pointer; }
+.stale-row:hover { background: var(--hover); }
+.stale-row input { flex: 0 0 auto; width: 15px; height: 15px; accent-color: var(--accent); }
+.stale-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stale-row .token-when { flex: 0 0 auto; }
 
 /* the project name in a row is a button, but must look like plain text */
 .row-label .name {
@@ -1637,6 +1685,9 @@ input:not([type]), input[type='text'], input[type='search'], input[type='url'], 
   .board-scroll { padding: 12px; }
   .seg.col-tabs { display: flex; position: sticky; top: 0; z-index: 5; margin-bottom: 8px; }
   .seg.col-tabs button { flex: 1 1 0; padding: 7px 0; }
+  .phone-action { display: flex; margin-bottom: 8px; }
+  .phone-action .col-action { flex: 1; padding: 9px; font-size: 13px; }
+  .review-actions { flex-wrap: wrap; }
   .board { grid-template-columns: 120px minmax(0, 1fr); min-width: 0; }
   .board .head-blank, .board .head-col, .board .head-group,
   .board .phone-off, .row-label .row-grip { display: none; }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Logo } from './Logo.jsx';
 import { LabelEditor } from './LabelEditor.jsx';
+import { DONE_DAYS } from './age.js';
 
 /**
  * Everything that is not day-to-day board work lives here, so the top bar can
@@ -12,6 +13,7 @@ export function SettingsModal({
   nav = 'top', setNav,
   compact, setCompact,
   rowCap, setRowCap,
+  hideOldDone, setHideOldDone,
   allFolded, onFoldAll,
   board, onRenameBoard, onChangeBoardKey, onDeleteBoard, boardCount,
   boardId, labels, onLabelsSaved,
@@ -84,6 +86,15 @@ export function SettingsModal({
             />
           </div>
           <p className="set-hint">How tall a row grows before its columns scroll.</p>
+
+          <div className="set-row">
+            <span>Old Done cards</span>
+            <div className="seg">
+              <button className={hideOldDone ? 'on' : ''} onClick={() => setHideOldDone(true)}>Hide</button>
+              <button className={!hideOldDone ? 'on' : ''} onClick={() => setHideOldDone(false)}>Show</button>
+            </div>
+          </div>
+          <p className="set-hint">Hides Done cards with no change for {DONE_DAYS} days. A search still finds them.</p>
 
           <div className="set-row">
             <span>All rows</span>

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { daysStill, isStale } from './age.js';
 import { Alert, Bot, Calendar, Check, Checklist, Flag } from './Icons.jsx';
 
 export const CARD_COLORS = ['plain', 'lime', 'sky', 'amber', 'rose', 'violet'];
@@ -23,6 +24,7 @@ export function Card({ card, dragging, onOpen, onMenu, onDragStart, onDragEnd })
   const done = card.checks_done ?? 0;
   const due = dueState(card.due_date);
   const isAgent = card.last_actor_kind === 'agent';
+  const stale = isStale(card);
 
   // Phones have no right-click, so a long press opens the menu instead. iPhones
   // send nothing for it; Android sends a contextmenu, which may beat the timer.
@@ -57,7 +59,7 @@ export function Card({ card, dragging, onOpen, onMenu, onDragStart, onDragEnd })
 
   return (
     <div
-      className={`card ${card.color || 'plain'}${dragging ? ' dragging' : ''}`}
+      className={`card ${card.color || 'plain'}${dragging ? ' dragging' : ''}${stale ? ' stale' : ''}`}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -76,7 +78,7 @@ export function Card({ card, dragging, onOpen, onMenu, onDragStart, onDragEnd })
         openedBy.current = 'contextmenu';
         onMenu(card, e.clientX, e.clientY);
       }}
-      title={card.notes || card.title}
+      title={`${card.notes || card.title}${stale ? `\n\nNo change for ${Math.floor(daysStill(card))} days` : ''}`}
     >
       {(card.ref || card.flagged || isAgent) && (
         <div className="card-top">

@@ -92,6 +92,9 @@ const state = {
   },
 };
 
+/** The server's kind of date, some days back. */
+const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+
 /** Every write the fake API is sent, in order, so a step can check what a button sent. */
 const sent = [];
 
@@ -208,7 +211,18 @@ function fakeFetch(url, opts = {}) {
       labels: { rose: 'Blocked' },
     });
   }
-  if (path.startsWith('/cards/') && path.endsWith('/move')) return json({ id: 10 });
+  if (path === '/cards/archive') {
+    state.cards = state.cards.filter((c) => !body.ids.includes(c.id));
+    return json({ archived: body.ids.length });
+  }
+  // Most steps count on the board staying as it was; the ones on card age do move cards.
+  if (path.startsWith('/cards/') && path.endsWith('/move')) {
+    if (state.movesStick) {
+      const id = Number(path.split('/')[2]);
+      state.cards = state.cards.map((c) => (c.id === id ? { ...c, ...body, updated_at: daysAgo(0) } : c));
+    }
+    return json({ id: 10 });
+  }
   if (path.startsWith('/cards/') && path.endsWith('/checks')) return json({ id: 99, text: body.text, done: 0, position: 1000 }, 201);
   if (/^\/cards\/\d+\/history$/.test(path)) {
     // Card 13 was made by you and then moved on by an agent; the others have no story yet.
@@ -1434,6 +1448,89 @@ await step('deleting a category asks first and keeps its projects', async () => 
   // The later steps expect the order the board started with.
   await dragRow('House chores', q('.row-label')[0]);
   await dragRow('smart-city-dashboard', q('.row-label')[2]);
+});
+
+const cardTitles = (sel) => q(`${sel} .card-title`).map((n) => n.textContent).join();
+const seededCards = state.cards;
+/** Swaps the board's cards and tells the app, as a change made elsewhere would. */
+const showCards = async (cards) => {
+  state.cards = cards;
+  await act(async () => { streams.at(-1).emit('change', {}); });
+  await settle();
+};
+const aged = (id, column_key, title, days, more = {}) => ({
+  id, ref: `WRK-${id}`, legacy_ref: null, project_id: 1, column_key, title, notes: '', color: 'plain', flagged: 0,
+  position: id * 1000, checks_total: 0, checks_done: 0, updated_at: daysAgo(days), ...more,
+});
+const pressKey = (code) => act(async () => {
+  dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { code, key: code, bubbles: true }));
+});
+
+await step('old Done cards wait behind a button, and a drop still lands where you let go', async () => {
+  state.movesStick = true;
+  await showCards([aged(41, 'done', 'Old one', 40), aged(42, 'done', 'New one', 2), aged(43, 'todo', 'Moving', 1)]);
+  if (cardTitles('.list.done') !== 'New one') throw new Error(`Done shows ${cardTitles('.list.done')}`);
+  if (q('.old-done')[0].textContent !== '1 older') throw new Error(q('.old-done')[0].textContent);
+  // Dropped above "New one", which is second on the server: the hidden card counts.
+  const fire = (el, type) => act(async () => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { setData() {} } });
+    Object.assign(ev, { clientY: -1 });
+    el.dispatchEvent(ev);
+  });
+  await fire(q('.list.todo .card')[0], 'dragstart');
+  await fire(q('.list.done')[0], 'dragover');
+  await fire(q('.list.done')[0], 'drop');
+  await settle();
+  const move = sent.findLast((s) => s.path === '/cards/43/move');
+  if (move?.body.index !== 1) throw new Error(`sent ${JSON.stringify(move)}`);
+  await click(q('.old-done')[0]);
+  if (!cardTitles('.list.done').includes('Old one')) throw new Error('the old card did not come back');
+  await click(q('.old-done')[0]);
+});
+
+await step('Review is gone through one card at a time, with undo', async () => {
+  await showCards([aged(51, 'review', 'Newer', 3), aged(52, 'review', 'Oldest', 20, { notes: 'look here' }),
+    aged(53, 'review', 'Middle', 9)]);
+  const title = () => document.querySelector('.review-card h3')?.textContent;
+  const sentTo = (id) => sent.findLast((s) => s.path === `/cards/${id}/move`)?.body.column_key;
+  await click(q('.review-head.head-col .col-action')[0]);
+  if (title() !== 'Oldest') throw new Error(`first is ${title()}`);
+  if (!document.querySelector('.review-notes').textContent.includes('look here')) throw new Error('no notes');
+  await pressKey('KeyA');
+  await settle();
+  if (sentTo(52) !== 'done' || title() !== 'Middle') throw new Error(`after approve: ${sentTo(52)}, ${title()}`);
+  await pressKey('KeyU');
+  await settle();
+  if (sentTo(52) !== 'review' || title() !== 'Oldest') throw new Error(`after undo: ${sentTo(52)}, ${title()}`);
+  await pressKey('KeyB');
+  await settle();
+  if (sentTo(52) !== 'next' || title() !== 'Middle') throw new Error(`after back to work: ${sentTo(52)}, ${title()}`);
+  await pressKey('KeyS');
+  await pressKey('KeyS');
+  if (title() || !document.querySelector('.review-mode .center-note').textContent.includes('2 you skipped')) throw new Error('the end is not shown');
+  await pressKey('Escape');
+  if (document.querySelector('.review-mode')) throw new Error('Escape did not close it');
+});
+
+await step('old To do cards are faded, and the ticked ones are archived together', async () => {
+  await showCards([aged(61, 'todo', 'Ancient', 90), aged(62, 'todo', 'Dusty', 40), aged(63, 'todo', 'Fresh', 5),
+    aged(64, 'todo', 'Flagged old', 90, { flagged: 1 })]);
+  if (cardTitles('.card.stale') !== 'Ancient,Dusty') throw new Error(`faded: ${cardTitles('.card.stale')}`);
+  const open = q('.head-col .col-action')[0];
+  if (open.textContent !== '2 old') throw new Error(open.textContent);
+  await click(open);
+  const archiveBtn = () => document.querySelector('.stale-mode .btn-primary');
+  if (!archiveBtn().disabled) throw new Error('nothing should be ticked at first');
+  await click(document.querySelectorAll('.stale-row input')[1]);
+  await click(archiveBtn());
+  await settle();
+  const last = sent.at(-1);
+  if (last.path !== '/cards/archive' || last.body.ids.join() !== '62') throw new Error(`sent ${JSON.stringify(last)}`);
+  if (document.querySelector('.stale-mode')) throw new Error('it should close when saved');
+  if (cardTitles('.list.todo').includes('Dusty')) throw new Error('the card stayed on the board');
+  state.movesStick = false;
+  await showCards(seededCards);
 });
 
 const openSettings = async () => {

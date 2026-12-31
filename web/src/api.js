@@ -62,6 +62,7 @@ export const api = {
   updateCard: (id, data) => request('PATCH', `/cards/${id}`, data),
   moveCard: (id, data) => request('POST', `/cards/${id}/move`, data),
   archiveCard: (id) => request('DELETE', `/cards/${id}`),
+  archiveCards: (ids) => request('POST', '/cards/archive', { ids }),
   restoreCard: (id) => request('POST', `/cards/${id}/restore`),
   deleteCardForGood: (id) => request('DELETE', `/cards/${id}/permanent`),
   archivedCards: () => request('GET', '/cards?archived=true'),
