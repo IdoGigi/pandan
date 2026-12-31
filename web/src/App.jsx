@@ -330,7 +330,7 @@ export function App() {
   /** Drop a project row above or below another, and save the new order. */
   function reorderProjects(dragId, overId) {
     if (dragId === overId) return;
-    const ordered = [...projects].sort((a, b) => a.position - b.position);
+    const ordered = [...projects]; // the server sends them in board order
     const from = ordered.findIndex((p) => p.id === dragId);
     const to = ordered.findIndex((p) => p.id === overId);
     if (from < 0 || to < 0) return;
@@ -339,10 +339,8 @@ export function App() {
     ordered.splice(to, 0, moved);
 
     const before = projects;
-    const spaced = ordered.map((p, i) => ({ ...p, position: (i + 1) * 1000 }));
-    setProjects(spaced);
-    const target = spaced.find((p) => p.id === dragId);
-    commit(() => api.updateProject(dragId, { position: target.position }), () => setProjects(before));
+    setProjects(ordered);
+    commit(() => api.moveProject(dragId, { index: to }), () => setProjects(before));
   }
 
   function addProject() {

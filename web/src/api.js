@@ -41,6 +41,7 @@ export const api = {
   getProject: (id) => request('GET', `/projects/${id}`),
   createProject: (data) => request('POST', '/projects', data),
   updateProject: (id, data) => request('PATCH', `/projects/${id}`, data),
+  moveProject: (id, data) => request('POST', `/projects/${id}/move`, data),
   deleteProject: (id) => request('DELETE', `/projects/${id}`),
   archivedProjects: () => request('GET', '/projects?archived=true'),
 

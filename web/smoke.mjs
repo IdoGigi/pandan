@@ -232,6 +232,14 @@ function fakeFetch(url, opts = {}) {
   if (/\/links$/.test(path)) return json({ id: 9, kind: 'link', label: 'a', value: 'b', href: null }, 201);
   if (/\/updates$/.test(path)) return json({ id: 9, text: 'x', created_at: '2026-09-01 11:00:00' }, 201);
   if (path.startsWith('/links/') || path.startsWith('/updates/')) return json({ deleted: true });
+  if (/^\/projects\/\d+\/move$/.test(path)) {
+    const id = Number(path.split('/')[2]);
+    const moved = state.projects.find((p) => p.id === id);
+    const order = state.projects.filter((p) => p.id !== id);
+    order.splice(body.index, 0, moved);
+    state.projects = order.map((p, i) => ({ ...p, position: (i + 1) * 1000 }));
+    return json(moved);
+  }
   if (path.startsWith('/projects')) return json({ id: 3 }, 201);
   return json({ error: 'not found' }, 404);
 }
@@ -1294,6 +1302,30 @@ await step('project rows have a drag handle', () => {
   const grips = q('.row-grip');
   if (grips.length !== q('.row-label').length) throw new Error('not every row has a handle');
   if (grips[0].getAttribute('draggable') !== 'true') throw new Error('the handle is not draggable');
+});
+
+/** Drags a project by its handle and lets go over `target`. */
+const dragRow = async (name, target) => {
+  const row = q('.row-label').find((r) => r.textContent.includes(name));
+  const fire = (el, type) => act(async () => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { setData() {} } });
+    el.dispatchEvent(ev);
+  });
+  await fire(row.querySelector('.row-grip'), 'dragstart');
+  await fire(target, 'dragover');
+  await fire(target, 'drop');
+  await settle();
+};
+const rowNames = () => q('.row-label .name').map((n) => n.textContent);
+
+await step('a dragged project stays where it was dropped', async () => {
+  await dragRow('smart-city-dashboard', q('.row-label')[0]);
+  const last = sent.at(-1);
+  if (last.path !== '/projects/3/move' || last.body.index !== 0) throw new Error(`wrong move sent: ${JSON.stringify(last)}`);
+  if (rowNames()[0] !== 'smart-city-dashboard') throw new Error(`it jumped back: ${rowNames()}`);
+  await dragRow('smart-city-dashboard', q('.row-label')[2]);
+  if (rowNames()[2] !== 'smart-city-dashboard') throw new Error(`it jumped back: ${rowNames()}`);
 });
 
 const openSettings = async () => {

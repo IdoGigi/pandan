@@ -191,7 +191,7 @@ api.get('/board', (req, res) => {
 
   const projects = db.prepare(
     `SELECT id, name, key, color, position, archived FROM projects
-      WHERE archived = 0 AND board_id = ? ORDER BY position`
+      WHERE archived = 0 AND board_id = ? ORDER BY position, id`
   ).all(board.id);
   const cards = db.prepare(
     `SELECT c.id, ${REF} AS ref, c.legacy_ref,
@@ -344,6 +344,29 @@ api.delete('/projects/:id', (req, res) => {
   const info = db.prepare('DELETE FROM projects WHERE id = ?').run(Number(req.params.id));
   if (!info.changes) return res.status(404).json({ error: 'project not found' });
   res.json({ deleted: true });
+});
+
+/**
+ * Drop a project at a slot in its board's order. Every project on the board is
+ * renumbered in one go, so the order holds even when some shared a position.
+ */
+api.post('/projects/:id/move', (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND archived = 0').get(Number(req.params.id));
+  if (!row) return refused(res, 404, 'PND-PRJ-001', 'no active project with that id');
+  const index = req.body?.index;
+  if (index !== undefined && (!Number.isInteger(index) || index < 0)) {
+    return refused(res, 400, 'PND-PRJ-002', 'index must be a whole number, 0 or more');
+  }
+
+  inTransaction(() => {
+    const order = db.prepare(
+      'SELECT id FROM projects WHERE board_id = ? AND archived = 0 AND id <> ? ORDER BY position, id'
+    ).all(row.board_id, row.id).map((p) => p.id);
+    order.splice(index ?? order.length, 0, row.id);
+    const place = db.prepare('UPDATE projects SET position = ? WHERE id = ?');
+    order.forEach((id, i) => place.run((i + 1) * 1000, id));
+  });
+  res.json(db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id));
 });
 
 /* ---------------- project links and contacts ---------------- */
