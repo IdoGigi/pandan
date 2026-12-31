@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 /**
  * In-app replacement for window.prompt and window.confirm.
  * `kind` is 'prompt' (asks for text) or 'confirm' (just asks).
+ * A prompt with `colors` also asks for a colour, or none, and passes it second.
  * Enter accepts, Escape cancels, and focus starts in the right place.
  */
 export function Dialog({
@@ -13,10 +14,13 @@ export function Dialog({
   placeholder = '',
   confirmLabel = 'OK',
   danger = false,
+  colors = null,
+  initialColor = '',
   onConfirm,
   onCancel,
 }) {
   const [value, setValue] = useState(initialValue);
+  const [color, setColor] = useState(initialColor);
   const inputRef = useRef(null);
   const okRef = useRef(null);
 
@@ -41,7 +45,7 @@ export function Dialog({
     if (kind === 'prompt') {
       const text = value.trim();
       if (!text) return;
-      onConfirm(text);
+      onConfirm(text, color);
     } else {
       onConfirm();
     }
@@ -68,6 +72,22 @@ export function Dialog({
               }
             }}
           />
+        )}
+
+        {colors && (
+          <div className="swatches dialog-colors">
+            {['', ...colors].map((c) => (
+              <button
+                key={c}
+                className={`swatch${c ? '' : ' none'}${color === c ? ' on' : ''}`}
+                style={c ? { background: c } : undefined}
+                onClick={() => setColor(c)}
+                aria-pressed={color === c}
+                title={c ? undefined : 'No colour'}
+                aria-label={c ? `Colour ${c}` : 'No colour'}
+              />
+            ))}
+          </div>
         )}
 
         <div className="modal-actions">

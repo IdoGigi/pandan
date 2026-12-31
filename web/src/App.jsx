@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Board, groupRows } from './Board.jsx';
 import { CardModal } from './CardModal.jsx';
@@ -7,7 +7,8 @@ import { Login } from './Login.jsx';
 import { Dialog } from './Dialog.jsx';
 import { CardMenu } from './ContextMenu.jsx';
 import { Logo } from './Logo.jsx';
-import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon, Chevron } from './Icons.jsx';
+import { Gear, Bot, Search, Plus, Attention, ArchiveIcon, BoardIcon, NotesIcon, ChartIcon } from './Icons.jsx';
+import { SideProjects } from './SideProjects.jsx';
 import { dueState } from './Card.jsx';
 import { SettingsModal } from './SettingsModal.jsx';
 import { TokensModal } from './TokensModal.jsx';
@@ -66,7 +67,8 @@ export function App() {
   const [projects, setProjects] = useState([]);
   const [categories, setCategories] = useState([]);
   const [cards, setCards] = useState([]);
-  const [focus, setFocus] = useState('all');
+  // What the board is narrowed to: 'all', a project's id, or "cat:<id>" for a category.
+  const [picked, setFocus] = useState('all');
   const [openCardId, setOpenCardId] = useState(null);
   const [openProjectId, setOpenProjectId] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -366,24 +368,27 @@ export function App() {
       kind: 'prompt',
       title: 'New category',
       placeholder: 'What the projects share, e.g. Clients',
+      colors: PROJECT_COLORS,
       confirmLabel: 'Add category',
-      onConfirm: (name) => {
+      onConfirm: (name, color) => {
         setDialog(null);
-        commit(() => api.createCategory(boardId, name));
+        commit(() => api.createCategory(boardId, { name, color }));
       },
     });
   }
 
-  function renameCategory(id) {
+  function editCategory(id) {
     const current = categories.find((c) => c.id === id);
     setDialog({
       kind: 'prompt',
-      title: 'Rename category',
+      title: 'Edit category',
       initialValue: current.name,
+      colors: PROJECT_COLORS,
+      initialColor: current.color,
       confirmLabel: 'Save',
-      onConfirm: (name) => {
+      onConfirm: (name, color) => {
         setDialog(null);
-        if (name !== current.name) commit(() => api.updateCategory(id, { name }));
+        if (name !== current.name || color !== current.color) commit(() => api.updateCategory(id, { name, color }));
       },
     });
   }
@@ -403,16 +408,18 @@ export function App() {
     });
   }
 
-  function addProject() {
+  /** `categoryId` null makes a project with no category. */
+  function addProject(categoryId) {
+    const category = categories.find((c) => c.id === categoryId);
     setDialog({
       kind: 'prompt',
-      title: 'New project',
+      title: category ? `New project in "${category.name}"` : 'New project',
       placeholder: 'Project name',
       confirmLabel: 'Add project',
       onConfirm: (name) => {
         setDialog(null);
         const color = PROJECT_COLORS[projects.length % PROJECT_COLORS.length];
-        commit(() => api.createProject({ name, color, board_id: boardId }));
+        commit(() => api.createProject({ name, color, board_id: boardId, category_id: categoryId }));
       },
     });
   }
@@ -453,7 +460,16 @@ export function App() {
   if (agentOnly) visibleCards = visibleCards.filter((c) => c.last_actor_kind === 'agent');
   const now = Date.now();
   if (attentionOnly) visibleCards = visibleCards.filter((c) => needsAttention(c, now));
-  const attentionCount = cards.filter((c) => (focus === 'all' || c.project_id === Number(focus))
+
+  const groups = groupRows(categories, projects, false);
+  // A category that is gone (deleted here or elsewhere) shows everything again.
+  const focus = picked.startsWith('cat:') && !groups.some((g) => g.name !== undefined && `cat:${g.id}` === picked)
+    ? 'all' : picked;
+  /** The category being shown on its own, or null: a new project goes there, so it does not vanish from view. */
+  const focusCategory = groups.find((g) => `cat:${g.id}` === focus)?.id ?? null;
+  const inFocus = (p) => focus === 'all' || focus === String(p.id) || focus === `cat:${p.category_id ?? null}`;
+  const focused = new Set(projects.filter(inFocus).map((p) => p.id));
+  const attentionCount = cards.filter((c) => (focus === 'all' || focused.has(c.project_id))
     && needsAttention(c, now)).length;
 
   const filtering = raw || agentOnly || attentionOnly;
@@ -461,7 +477,7 @@ export function App() {
     ? `${visibleCards.length} card${visibleCards.length === 1 ? '' : 's'}`
     : null;
 
-  let shown = focus === 'all' ? projects : projects.filter((p) => p.id === Number(focus));
+  let shown = projects.filter(inFocus);
   if (filtering) {
     const withHits = new Set(visibleCards.map((c) => c.project_id));
     shown = shown.filter((p) => withHits.has(p.id));
@@ -588,10 +604,18 @@ export function App() {
             onChange={(e) => setFocus(e.target.value)}
           >
             <option value="all">All projects</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {groups.map((g) => {
+              const options = g.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>);
+              return g.name === undefined ? options : (
+                <optgroup key={`cat:${g.id}`} label={g.name}>
+                  <option value={`cat:${g.id}`}>All of {g.name}</option>
+                  {options}
+                </optgroup>
+              );
+            })}
           </select>
 
-          <button className="btn" onClick={addProject} title="Add a project"><Plus /> <span className="btn-label">Project</span></button>
+          <button className="btn" onClick={() => addProject(focusCategory)} title="Add a project"><Plus /> <span className="btn-label">Project</span></button>
 
           {searchBox}
           <button
@@ -674,52 +698,19 @@ export function App() {
 
           <div className="side-title">
             Projects
-            <button className="side-add" onClick={addProject} title="Add a project" aria-label="Add a project"><Plus size={13} /></button>
+            <button className="side-add" onClick={() => addProject(focusCategory)} title="Add a project" aria-label="Add a project"><Plus size={13} /></button>
           </div>
-          <div className="side-group side-projects">
-            <button
-              className={`side-item${focus === 'all' ? ' on' : ''}`}
-              onClick={() => setFocus('all')}
-            >
-              <span className="side-dot all" /> All projects
-              <span className="side-end">{[...openIn.values()].reduce((n, v) => n + v, 0)}</span>
-            </button>
-            {groupRows(categories, projects, false).map((group) => {
-              const named = group.name !== undefined;
-              const shut = named && foldedCategories.has(group.id);
-              return (
-                <Fragment key={`cat:${group.id}`}>
-                  {named && (
-                    <button
-                      className="side-item side-cat"
-                      onClick={() => toggleCategory(group.id)}
-                      aria-expanded={!shut}
-                      title={shut ? 'Show this category' : 'Fold this category away'}
-                    >
-                      <Chevron size={12} open={!shut} />
-                      <span className="side-name" dir="auto">{group.name}</span>
-                      <span className="side-end">{group.projects.reduce((n, p) => n + (openIn.get(p.id) || 0), 0) || ''}</span>
-                    </button>
-                  )}
-                  {!shut && group.projects.map((p) => {
-                    const on = String(focus) === String(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        className={`side-item${named ? ' in-cat' : ''}${on ? ' on' : ''}`}
-                        onClick={() => setFocus(on ? 'all' : String(p.id))}
-                        title={on ? 'Show every project again' : `Show only ${p.name}`}
-                      >
-                        <span className="side-dot" style={{ background: p.color }} />
-                        <span className="side-name" dir="auto">{p.name}</span>
-                        <span className="side-end">{openIn.get(p.id) || ''}</span>
-                      </button>
-                    );
-                  })}
-                </Fragment>
-              );
-            })}
-          </div>
+          <SideProjects
+            groups={groups}
+            focus={focus}
+            onFocus={setFocus}
+            openIn={openIn}
+            folded={foldedCategories}
+            onToggleCategory={toggleCategory}
+            onAddProject={addProject}
+            onAddCategory={addCategory}
+            onReorderProjects={reorderProjects}
+          />
         </>
       )}
 
@@ -749,7 +740,11 @@ export function App() {
       ) : (
       <div className="board-scroll">
         {shown.length === 0 ? (
-          <div className="center-note">No projects yet. Use “+ Project” to add one.</div>
+          <div className="center-note">
+            {focusCategory !== null && !filtering
+              ? 'No projects in this category yet. Drag one in, or add one with +.'
+              : 'No projects yet. Use “+ Project” to add one.'}
+          </div>
         ) : (
           <Board
             projects={shown}
@@ -764,7 +759,8 @@ export function App() {
             onToggleCategory={toggleCategory}
             onReorderProjects={reorderProjects}
             onAddCategory={addCategory}
-            onRenameCategory={renameCategory}
+            onAddProject={addProject}
+            onEditCategory={editCategory}
             onMoveCategory={(id, index) => commit(() => api.updateCategory(id, { index }))}
             onDeleteCategory={deleteCategory}
             onOpenCard={(card) => typeof card.id === 'number' && setOpenCardId(card.id)}

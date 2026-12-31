@@ -184,6 +184,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cell { border-bottom: 1px solid var(--line); }
 .board > div:last-child > .cell,
 .board > div:last-child > .row-label { border-bottom: none; }
+/* The list fills its cell, so a card can be dropped anywhere in the column,
+   not only on the part the cards cover. */
+.cell:has(> .list) { display: flex; flex-direction: column; }
+.cell > .list { flex: 1 1 auto; }
 
 .head-group,
 .head-col {
@@ -523,6 +527,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 0;
 }
 .swatch.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.swatch.none { background: none; border: 2px dashed var(--line-strong); }
+.dialog-colors { margin-top: 14px; }
 
 .checklist { display: flex; flex-direction: column; gap: 6px; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -1093,6 +1099,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   color: var(--text);
   unicode-bidi: plaintext;
 }
+.cat-dot { width: 9px; height: 9px; border-radius: 3px; flex: 0 0 auto; }
 span.cat-name { color: var(--muted); }
 button.cat-name:hover { color: var(--accent); }
 .cat-count { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); }
@@ -1661,7 +1668,7 @@ input:not([type]), input[type='text'], input[type='search'], input[type='url'], 
 /* A touch screen has no hover, so the controls that wait for one always show.
    Some phones claim hover anyway; a coarse (finger) pointer gives them away. */
 @media (hover: none), (pointer: coarse) {
-  .add-card, .note-colors, .note-delete, .cat-actions { opacity: 1; }
+  .add-card, .note-colors, .note-delete, .cat-actions, .side-cat .side-add { opacity: 1; }
   .cat-actions button { width: 34px; height: 34px; }
   /* A long press on a card opens its menu, so the phone's own press-and-hold
      popup, text selection and drag stay out of the way. */
@@ -1792,9 +1799,26 @@ input:not([type]), input[type='text'], input[type='search'], input[type='url'], 
 .side-item.attention-filter.on, .side-item.agent-filter.on { background: var(--accent-soft); color: var(--accent); }
 .side-item.attention-filter.on > svg, .side-item.agent-filter.on > svg { color: var(--accent); }
 /* A category heading in the project list; its projects sit a step in. */
-.side-item.side-cat { margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-.side-item.side-cat:hover { color: var(--text); }
+.side-item.side-cat { margin-top: 6px; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.side-item.side-cat:hover, .side-item.side-cat.on { color: var(--text); }
+.side-cat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  padding: 3px 0;
+  color: inherit;
+  text-align: left;
+}
+.side-cat .side-add { flex: 0 0 auto; opacity: 0; }
+.side-cat:hover .side-add, .side-cat .side-add:focus-visible { opacity: 1; }
 .side-item.in-cat { padding-inline-start: 22px; }
+.side-item.side-new-cat { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.side-item.side-over { box-shadow: inset 0 2px 0 var(--accent); }
+.side-item.side-over-below { box-shadow: inset 0 -2px 0 var(--accent); }
 .side-end { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .side-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .side-dot { width: 9px; height: 9px; border-radius: 3px; flex: 0 0 auto; margin: 0 3px; }

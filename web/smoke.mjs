@@ -166,19 +166,20 @@ function fakeFetch(url, opts = {}) {
     return json(row, 201);
   }
   if (/^\/boards\/\d+\/categories$/.test(path)) {
-    const row = { id: state.nextCategoryId++, name: body.name, position: (state.categories.length + 1) * 1000 };
+    const row = { id: state.nextCategoryId++, name: body.name, color: body.color ?? '', position: (state.categories.length + 1) * 1000 };
     state.categories = [...state.categories, row];
     return json(row, 201);
   }
   if (path.startsWith('/categories/')) {
     const id = Number(path.split('/')[2]);
-    const row = state.categories.find((c) => c.id === id);
+    const at = state.categories.findIndex((c) => c.id === id);
+    const row = state.categories[at];
     state.categories = state.categories.filter((c) => c.id !== id);
     if (method === 'DELETE') {
       state.projects = state.projects.map((p) => (p.category_id === id ? { ...p, category_id: null } : p));
       return json({ deleted: true });
     }
-    state.categories.splice(body.index ?? 0, 0, { ...row, name: body.name ?? row.name });
+    state.categories.splice(body.index ?? at, 0, { ...row, name: body.name ?? row.name, color: body.color ?? row.color });
     return json(row);
   }
   if (path.startsWith('/boards/') && method === 'DELETE') {
@@ -1956,25 +1957,82 @@ await step('a project in the sidebar shows only that project, and again shows al
   if (q('.row-label').length < 2) throw new Error('clicking it again should show every project');
 });
 
-await step('the sidebar groups projects by category and folds with the board', async () => {
-  const list = () => q('.side-projects .side-item').slice(1).map((b) => {
-    const name = b.querySelector('.side-name').textContent;
-    return b.classList.contains('side-cat') ? `[${name}]` : name;
-  });
-  const expectList = (want) => { if (list().join() !== want.join()) throw new Error(`sidebar shows: ${list()}`); };
+/** The sidebar's list, headings in brackets. */
+const sideList = () => q('.side-projects .side-cat-name, .side-projects .side-name')
+  .map((el) => (el.classList.contains('side-cat-name') ? `[${el.textContent}]` : el.textContent));
+const expectSide = (want) => { if (sideList().join() !== want.join()) throw new Error(`sidebar shows: ${sideList()}`); };
+const typeInDialog = (text) => act(async () => {
+  const input = document.querySelector('.modal-sm .input');
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, text);
+  input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+});
+let uncategorised;
+
+await step('the sidebar adds a category with a colour', async () => {
   if (q('.side-cat').length) throw new Error('a heading showed up with no categories');
-  const rest = list().filter((name) => name !== 'Volunteering');
-  await addCategory('Clients');
-  await dragRow('Volunteering', q('.cat-head')[0]);
-  expectList(['[Clients]', 'Volunteering', '[No category]', ...rest]);
-  await click(q('.side-cat')[0]);
-  expectList(['[Clients]', '[No category]', ...rest]);
+  uncategorised = sideList().filter((name) => name !== 'Volunteering');
+  await click(q('.side-new-cat')[0]);
+  await typeInDialog('Clients');
+  await click(document.querySelectorAll('.dialog-colors .swatch')[2]);
+  await click(dialogButton('Add category'));
+  await settle();
+  if (sent.at(-1).body.color !== '#4bb3d4') throw new Error(`sent ${JSON.stringify(sent.at(-1))}`);
+  if (!q('.side-cat .side-dot').length || !q('.cat-head .cat-dot').length) throw new Error('the colour is not shown');
+});
+
+await step('a project is dragged into a category in the sidebar, and it folds with the board', async () => {
+  const fire = (el, type) => act(async () => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { setData() {} } });
+    el.dispatchEvent(ev);
+  });
+  const item = q('.side-projects .side-item').find((b) => b.textContent.startsWith('Volunteering'));
+  await fire(item, 'dragstart');
+  await fire(q('.side-cat')[0], 'dragover');
+  await fire(q('.side-cat')[0], 'drop');
+  await settle();
+  expectSide(['[Clients]', 'Volunteering', '[No category]', ...uncategorised]);
+  await click(q('.side-cat .row-fold')[0]);
+  expectSide(['[Clients]', '[No category]', ...uncategorised]);
   if (rowNames().includes('Volunteering')) throw new Error('the board did not fold with the sidebar');
-  await click(q('.side-cat')[0]);
+  await click(q('.side-cat .row-fold')[0]);
+});
+
+await step('a click on a category shows only that category, and again shows all', async () => {
+  const name = () => q('.side-cat-name')[0];
+  await click(name());
+  if (rowNames().join() !== 'Volunteering') throw new Error(`rows shown: ${rowNames()}`);
+  if (name().getAttribute('aria-pressed') !== 'true') throw new Error('the picked category is not marked');
+  await click(name());
+  if (rowNames().length < 3) throw new Error('clicking it again should show every project');
+});
+
+await step('+ on a category adds a project inside it', async () => {
+  for (const button of [q('.side-cat .side-add')[0], q('.cat-head .cat-add')[0]]) {
+    await click(button);
+    if (!document.querySelector('.modal-sm h2').textContent.includes('Clients')) throw new Error('the window does not name the category');
+    await typeInDialog('Fresh');
+    await click(dialogButton('Add project'));
+    await settle();
+    const last = sent.at(-1);
+    if (last.path !== '/projects' || last.body.category_id !== state.categories[0].id) {
+      throw new Error(`sent ${JSON.stringify(last)}`);
+    }
+  }
+});
+
+await step('a category can lose its colour, and deleting the one on show brings everything back', async () => {
+  await click(q('.cat-head .cat-name')[0]);
+  await click(document.querySelector('.dialog-colors .swatch.none'));
+  await click(dialogButton('Save'));
+  await settle();
+  if (q('.cat-dot').length) throw new Error('the dot stayed');
+  await click(q('.side-cat-name')[0]);
   await click(q('.cat-actions button')[2]);
   await click(dialogButton('Delete category'));
   await settle();
   if (q('.side-cat').length) throw new Error('a heading stayed in the sidebar');
+  if (rowNames().length < 3) throw new Error(`rows shown: ${rowNames()}`);
 });
 
 await step('the sidebar switches views, and the slim bar names the view away from the board', async () => {

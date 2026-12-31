@@ -226,7 +226,7 @@ api.get('/insights', (req, res) => {
 
 /* ---------------- categories ---------------- */
 
-const categoryById = (id) => db.prepare('SELECT id, board_id, name, position FROM categories WHERE id = ?').get(id);
+const categoryById = (id) => db.prepare('SELECT id, board_id, name, color, position FROM categories WHERE id = ?').get(id);
 /** A slot in a list: left out means the end. */
 const badIndex = (index) => index !== undefined && (!Number.isInteger(index) || index < 0);
 /** Whether a project on this board may sit under `value`: one of the board's categories, or null for none. */
@@ -242,22 +242,23 @@ api.post('/boards/:id/categories', (req, res) => {
   }
   const name = clean(req.body?.name, 120);
   if (!name) return refused(res, 400, 'PND-CAT-002', 'a category needs a name');
-  const info = db.prepare('INSERT INTO categories (board_id, name, position) VALUES (?, ?, ?)')
-    .run(boardId, name, nextPosition('categories', 'board_id = ?', [boardId]));
+  const info = db.prepare('INSERT INTO categories (board_id, name, color, position) VALUES (?, ?, ?, ?)')
+    .run(boardId, name, clean(req.body?.color, 20), nextPosition('categories', 'board_id = ?', [boardId]));
   res.status(201).json(categoryById(Number(info.lastInsertRowid)));
 });
 
-/** Rename a category, or move it to a slot among its board's categories. */
+/** Rename or recolour a category, or move it to a slot among its board's categories. */
 api.patch('/categories/:id', (req, res) => {
   const row = categoryById(Number(req.params.id));
   if (!row) return refused(res, 404, 'PND-CAT-003', 'no category with that id');
   const name = req.body?.name === undefined ? row.name : clean(req.body.name, 120);
   if (!name) return refused(res, 400, 'PND-CAT-002', 'a category needs a name');
+  const color = req.body?.color === undefined ? row.color : clean(req.body.color, 20);
   const index = req.body?.index;
   if (badIndex(index)) return refused(res, 400, 'PND-CAT-004', 'index must be a whole number, 0 or more');
 
   inTransaction(() => {
-    db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(name, row.id);
+    db.prepare('UPDATE categories SET name = ?, color = ? WHERE id = ?').run(name, color, row.id);
     if (index === undefined) return;
     const order = boardCategories(row.board_id).map((c) => c.id).filter((id) => id !== row.id);
     order.splice(index, 0, row.id);
@@ -349,6 +350,8 @@ api.post('/projects', (req, res) => {
   if (!db.prepare('SELECT id FROM boards WHERE id = ?').get(boardId)) {
     return bad(res, 'board_id must be an existing board');
   }
+  const categoryId = req.body?.category_id ?? null;
+  if (!categoryFits(categoryId, boardId)) return refused(res, 400, 'PND-CAT-005', NOT_ON_BOARD);
   let key;
   if (clean(req.body?.key, 20)) {
     const problem = projectKeyIssue(clean(req.body.key, 20));
@@ -356,7 +359,7 @@ api.post('/projects', (req, res) => {
     key = cleanProjectKey(req.body.key);
   }
   const id = createProject({
-    boardId, name, color, key,
+    boardId, categoryId, name, color, key,
     description: clean(req.body?.description, 5000),
     repoUrl: clean(req.body?.repo_url, 500),
   });

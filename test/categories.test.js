@@ -95,6 +95,27 @@ test('an agent can add a category and put a project in it, or take it out', asyn
   assert.equal(out.data.category_id, null);
 });
 
+test('a category has a colour that can be set, kept and cleared', async () => {
+  const color = async () => (await board()).categories.find((c) => c.id === home.id).color;
+  assert.equal(await color(), '');
+  await server.call('PATCH', `/categories/${home.id}`, { color: '#4bb3d4' });
+  await server.call('PATCH', `/categories/${home.id}`, { name: 'Home' });
+  assert.equal(await color(), '#4bb3d4');
+  await server.call('PATCH', `/categories/${home.id}`, { color: '' });
+  assert.equal(await color(), '');
+});
+
+test('a project can be made inside a category, at its end, but not in another board\'s', async () => {
+  const made = await server.call('POST', '/projects', { name: 'E', board_id: boardId, category_id: work.id });
+  assert.equal(made.status, 201);
+  assert.match(await layout(), /Work:ABE /);
+  const other = (await server.call('POST', '/boards', { name: 'Elsewhere' })).body.id;
+  const refused = await server.call('POST', '/projects', { name: 'F', board_id: other, category_id: work.id });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.code, 'PND-CAT-005');
+  await server.call('DELETE', `/projects/${made.body.id}`);
+});
+
 test('deleting a category keeps its projects', async () => {
   assert.equal((await server.call('DELETE', `/categories/${work.id}`)).status, 200);
   const { projects } = await board();
