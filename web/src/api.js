@@ -38,7 +38,7 @@ export const api = {
   board: (boardId) => request('GET', boardId ? `/board?board_id=${boardId}` : '/board'),
   insights: (boardId) => request('GET', `/insights?board_id=${boardId}&tz=${new Date().getTimezoneOffset()}`),
 
-  createCategory: (boardId, name) => request('POST', `/boards/${boardId}/categories`, { name }),
+  createCategory: (boardId, data) => request('POST', `/boards/${boardId}/categories`, data),
   updateCategory: (id, data) => request('PATCH', `/categories/${id}`, data),
   deleteCategory: (id) => request('DELETE', `/categories/${id}`),
 

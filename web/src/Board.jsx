@@ -45,14 +45,14 @@ export function groupRows(categories, projects, narrowed) {
   const inGroup = (id) => projects.filter((p) => (p.category_id ?? null) === id);
   return [
     ...categories.map((c, i) => ({
-      id: c.id, name: c.name, index: i, last: i === categories.length - 1, projects: inGroup(c.id),
+      id: c.id, name: c.name, color: c.color, index: i, last: i === categories.length - 1, projects: inGroup(c.id),
     })),
     { id: null, name: 'No category', projects: inGroup(null) },
   ].filter((g) => g.projects.length > 0 || (g.id !== null && !narrowed));
 }
 
 /** A category's heading. A project dropped on it goes to the top of the category. */
-function CategoryHead({ group, row, shut, over, dropProps, onToggle, onRename, onMove, onDelete }) {
+function CategoryHead({ group, row, shut, over, dropProps, onToggle, onEdit, onAddProject, onMove, onDelete }) {
   const count = group.projects.length;
   return (
     <div style={{ display: 'contents' }} {...dropProps}>
@@ -67,10 +67,12 @@ function CategoryHead({ group, row, shut, over, dropProps, onToggle, onRename, o
           >
             <Chevron size={12} open={!shut} />
           </button>
+          {group.color && <span className="cat-dot" style={{ background: group.color }} />}
           {group.id === null
             ? <span className="cat-name">{group.name}</span>
-            : <button className="cat-name" dir="auto" onClick={onRename} title="Rename this category">{group.name}</button>}
+            : <button className="cat-name" dir="auto" onClick={onEdit} title="Change the name or colour">{group.name}</button>}
           <span className="cat-count">{count} project{count === 1 ? '' : 's'}</span>
+          <button className="side-add cat-add" onClick={onAddProject} title={`Add a project to ${group.name}`} aria-label={`Add a project to ${group.name}`}><Plus size={12} /></button>
           {group.id !== null && (
             <span className="cat-actions">
               <button disabled={group.index === 0} onClick={() => onMove(group.index - 1)} title="Move up" aria-label={`Move ${group.name} up`}><Arrow up /></button>
@@ -86,7 +88,8 @@ function CategoryHead({ group, row, shut, over, dropProps, onToggle, onRename, o
 
 export function Board({
   projects, categories, narrowed, cards, compact, rowCap, collapsed, foldedCategories,
-  onToggleRow, onToggleCategory, onReorderProjects, onAddCategory, onRenameCategory, onMoveCategory, onDeleteCategory,
+  onToggleRow, onToggleCategory, onReorderProjects, onAddProject, onAddCategory, onEditCategory,
+  onMoveCategory, onDeleteCategory,
   onOpenCard, onCardMenu, onOpenProject, onAddCard, onDropCard,
 }) {
   const drag = useRef(null);
@@ -173,7 +176,8 @@ export function Board({
               over={overRow === key}
               dropProps={dropRow(key, group.id, null)}
               onToggle={() => onToggleCategory(group.id)}
-              onRename={() => onRenameCategory(group.id)}
+              onEdit={() => onEditCategory(group.id)}
+              onAddProject={() => onAddProject(group.id)}
               onMove={(index) => onMoveCategory(group.id, index)}
               onDelete={() => onDeleteCategory(group.id)}
             />
