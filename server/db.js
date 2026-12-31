@@ -142,6 +142,8 @@ addColumn('projects', 'repo_url', "TEXT NOT NULL DEFAULT ''");
 addColumn('projects', 'board_id', 'INTEGER REFERENCES boards(id) ON DELETE CASCADE');
 // Deleting a category only takes the heading away; its projects stay.
 addColumn('projects', 'category_id', 'INTEGER REFERENCES categories(id) ON DELETE SET NULL');
+// Empty means no colour.
+addColumn('categories', 'color', "TEXT NOT NULL DEFAULT ''");
 addColumn('cards', 'archived_at', 'TEXT');
 addColumn('cards', 'due_date', 'TEXT');
 addColumn('cards', 'last_actor', 'TEXT');
@@ -215,11 +217,13 @@ export const boardKeyIssue = (key) => boardKeyClash(db, key);
  * A new project, with its key for good: the one given (checked already), or
  * one made from its name. Returns its id.
  */
-export function createProject({ boardId, name, color, description = '', repoUrl = '', key }) {
+export function createProject({ boardId, categoryId = null, name, color, description = '', repoUrl = '', key }) {
   return inTransaction(() => {
+    const position = nextPosition('projects', 'archived = 0 AND board_id = ? AND category_id IS ?', [boardId, categoryId]);
     const info = db.prepare(
-      `INSERT INTO projects (board_id, name, color, position, description, repo_url) VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(boardId, name, color, nextPosition('projects', 'archived = 0 AND board_id = ?', [boardId]), description, repoUrl);
+      `INSERT INTO projects (board_id, category_id, name, color, position, description, repo_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(boardId, categoryId, name, color, position, description, repoUrl);
     const id = Number(info.lastInsertRowid);
     giveKey(db, id, key ?? suggestKeyFor(db, name));
     return id;
@@ -329,7 +333,7 @@ export function safeUrl(value) {
 
 /** A board's categories, top to bottom. */
 export function boardCategories(boardId) {
-  return db.prepare('SELECT id, name, position FROM categories WHERE board_id = ? ORDER BY position, id').all(boardId);
+  return db.prepare('SELECT id, name, color, position FROM categories WHERE board_id = ? ORDER BY position, id').all(boardId);
 }
 
 /**

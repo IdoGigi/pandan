@@ -58,7 +58,7 @@ const cardPath = (cardId, rest = '') => `/cards/${encodeURIComponent(cardId)}${r
 export function buildMcpServer(authorization) {
   const callApi = apiFor(authorization);
   const server = new McpServer(
-    { name: 'pandan', version: '1.4.0' },
+    { name: 'pandan', version: '1.5.0' },
     {
       instructions:
         'Pandan, a personal kanban board. There may be several boards, for example work and ' +
@@ -134,6 +134,8 @@ export function buildMcpServer(authorization) {
         'Optional key, 2 to 5 letters like "CRC", unique across all boards and never a board key. ' +
         'Leave it out and one is made from the name. It can never be changed.'),
       board_id: z.number().int().optional().describe('Which board. Defaults to the first one.'),
+      category_id: z.number().int().optional().describe(
+        'Optional category on that board to put it under (ids from get_board).'),
       color: z.string().optional().describe('Optional hex colour for the row dot, like "#4bb3d4".'),
     },
   }, tool((args) => callApi('POST', '/projects', args)));
@@ -162,8 +164,9 @@ export function buildMcpServer(authorization) {
     inputSchema: {
       board_id: z.number().int().describe('Which board gets the category.'),
       name: z.string().min(1).describe('The heading shown on the board.'),
+      color: z.string().optional().describe('Optional hex colour for its dot, like "#4bb3d4".'),
     },
-  }, tool(({ board_id, name }) => callApi('POST', `/boards/${board_id}/categories`, { name })));
+  }, tool(({ board_id, ...rest }) => callApi('POST', `/boards/${board_id}/categories`, rest)));
 
   server.registerTool('add_project_link', {
     title: 'Add a link or contact to a project',

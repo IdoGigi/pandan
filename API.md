@@ -81,8 +81,8 @@ category or none.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/boards/:id/categories` | `{ "name" }` — added below the others |
-| PATCH | `/categories/:id` | `{ "name?", "index?" }`. `index` is its slot on the board, 0 at the top |
+| POST | `/boards/:id/categories` | `{ "name", "color?" }` — added below the others |
+| PATCH | `/categories/:id` | `{ "name?", "color?", "index?" }`. An empty `color` means none. `index` is its slot on the board, 0 at the top |
 | DELETE | `/categories/:id` | Its projects stay, with no category |
 
 ## Read one board
@@ -98,7 +98,7 @@ curl -s -H "$KEY" "$KB/board?board_id=1"
 {
   "columns": ["todo", "next", "doing", "waiting", "review", "done"],
   "board": { "id": 1, "name": "Work", "key": "WRK" },
-  "categories": [{ "id": 3, "name": "Home", "position": 1000 }],
+  "categories": [{ "id": 3, "name": "Home", "color": "", "position": 1000 }],
   "projects": [{ "id": 1, "name": "House chores", "key": "HC", "color": "#c3d117", "position": 1000, "category_id": 3 }],
   "cards": [
     {
@@ -124,7 +124,7 @@ curl -s -H "$KEY" "$KB/board?board_id=1"
 | DELETE | `/links/:id` | Remove a link or contact |
 | POST | `/projects/:id/updates` | `{ "text" }` — add a dated entry to the log |
 | DELETE | `/updates/:id` | Remove a log entry |
-| POST | `/projects` | `{ "name", "key?", "board_id?", "color?", "description?", "repo_url?" }`. Leave `key` out to get one from the name |
+| POST | `/projects` | `{ "name", "key?", "board_id?", "category_id?", "color?", "description?", "repo_url?" }`. Leave `key` out to get one from the name |
 | PATCH | `/projects/:id` | Any of `name`, `color`, `description`, `repo_url`, `board_id`, `category_id` (null for none), `position`, `archived`. `key` cannot change (`PND-REF-008`). A new board clears the category |
 | POST | `/projects/:id/move` | `{ "category_id?", "index?" }` — its slot in its category, or in another. No `index` means the end |
 | DELETE | `/projects/:id` | Also deletes that project's cards |
